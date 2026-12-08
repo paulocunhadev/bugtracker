@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Node 22 (node:sqlite exige Node >= 22)
+        uses: setup-node@v4
+        with:
+          node-version: 22.x
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+
+      # API: a suíte de fumaça sobe um servidor isolado (banco temporário) e
+      # exercita login, projetos, bugs, kanban, histórico, comentários e uploads.
+      - name: Testes da API (npm test)
+        run: npm test
+        working-directory: server
+
+      # Cliente: build de produção do Vite — garante que o frontend compila.
+      - name: Build do cliente
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+        working-directory: client

@@ -17,7 +17,7 @@ const PALETTE = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899
 
 const STATUS_LABEL = Object.fromEntries(STATUS.map((s) => [s.key, s.label]));
 const SEV_COLOR = Object.fromEntries(SEV.map((s) => [s.key, s.color]));
-const FIELD_LABEL = { title: 'Título', description: 'Descrição', severity: 'Severidade', status: 'Status' };
+const FIELD_LABEL = { title: 'Título', description: 'Descrição', severity: 'Severidade', status: 'Status', assignee: 'Responsável' };
 
 const truncate = (s, n) => (s && s.length > n ? s.slice(0, n) + '…' : s);
 
@@ -153,6 +153,7 @@ function BugForm({ editing, onClose }) {
   const [description, setDescription] = useState(editing ? (editing.description || '') : '');
   const [severity, setSeverity] = useState(editing ? (editing.severity || 'medium') : 'medium');
   const [status, setStatus] = useState(editing ? (editing.status || 'open') : 'open');
+  const [assignee, setAssignee] = useState(editing ? (editing.assignee || '') : '');
 
   const [comments, setComments] = useState([]);
   const [history, setHistory] = useState([]);
@@ -181,10 +182,10 @@ function BugForm({ editing, onClose }) {
 
   async function submit(e) {
     e.preventDefault();
-    const body = { title, description, severity, status };
+    const body = { title, description, severity, status, assignee: assignee.trim() };
     try {
       if (isEdit) await api(`/bugs/${editing.id}`, { method: 'PATCH', body });
-      else await api('/projects/' + editing.projectId, { method: 'POST', body });
+      else await api(`/projects/${editing.projectId}/bugs`, { method: 'POST', body });
       onClose();
     } catch (err) {
       alert('Erro ao salvar o bug: ' + err.message);
@@ -238,6 +239,10 @@ function BugForm({ editing, onClose }) {
               </select>
             </label>
           </div>
+          <label>
+            Responsável (opcional)
+            <input value={assignee} onChange={(e) => setAssignee(e.target.value)} placeholder="Quem vai cuidar deste bug" />
+          </label>
           <label>
             Descrição
             <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Passos para reproduzir, resultado esperado…" />
@@ -346,6 +351,42 @@ function ProjectView({ project }) {
     api(`/bugs/${bug.id}`, { method: 'PATCH', body: { status: newStatus } }).catch(() => load());
   }
 
+  // Exporta a lista atual (com os filtros ativos) em CSV ou JSON, client-side.
+  function exportBugs(fmt) {
+    if (!bugs.length) return alert('Nada para exportar — a lista está vazia.');
+    const rows = bugs.map((b) => ({
+      id: b.id,
+      titulo: b.title,
+      descricao: (b.description || '').replace(/\r?\n/g, ' | '),
+      severidade: SEV_LABEL_SAFE(b.severity),
+      status: STATUS_LABEL[b.status] || b.status,
+      responsavel: b.assignee || '',
+      comentarios: b.comment_count ?? 0,
+      capturas: b.file_count ?? 0,
+      criado_em: b.created_at,
+      atualizado_em: b.updated_at,
+    }));
+
+    let text;
+    if (fmt === 'json') {
+      text = JSON.stringify(rows, null, 2);
+    } else {
+      const cell = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/[\r\n]/g, ' | ')}"`;
+      const header = ['ID', 'Título', 'Descrição', 'Severidade', 'Status', 'Responsável', 'Comentários', 'Capturas', 'Criado em', 'Atualizado em'].map(cell).join(',');
+      const body = rows.map((r) => [r.id, r.titulo, r.descricao, r.severidade, r.status, r.responsavel, r.comentarios, r.capturas, r.criado_em, r.atualizado_em].map(cell).join(','));
+      text = '\ufeff' + [header, ...body].join('\n'); // BOM para o Excel abrir UTF-8 corretamente
+    }
+
+    const safeName = project.name.replace(/[^\w-_]+/g, '-').replace(/-+/g, '-').toLowerCase() || 'bugs';
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: fmt === 'json' ? 'application/json' : 'text/csv;charset=utf-8' }));
+    a.download = `bugs-${safeName}.${fmt}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(a.href);
+  }
+
   return (
     <>
       <div className="p-head">
@@ -363,6 +404,8 @@ function ProjectView({ project }) {
           <option value="">Todas as severidades</option>
           {SEV.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
         </select>
+        <button type="button" className="btn btn-outline sel" onClick={() => exportBugs('csv')} title="Baixar CSV da lista filtrada">⬇ CSV</button>
+        <button type="button" className="btn btn-outline sel" onClick={() => exportBugs('json')} title="Baixar JSON da lista filtrada">⬇ JSON</button>
         <button type="button" className="btn btn-primary" onClick={() => setEditing({ projectId: project.id, id: null })}>+ Novo bug</button>
       </div>
 
@@ -408,6 +451,9 @@ function ProjectView({ project }) {
                     </div>
                     <strong>{b.title}</strong>
                     {b.description && <p className="kdesc">{truncate(b.description, 120)}</p>}
+                    {b.assignee && (
+                      <div className="kmeta muted"><span title="responsável">👤 {b.assignee}</span></div>
+                    )}
                     {(b.comment_count > 0 || b.file_count > 0) && (
                       <div className="kmeta muted">
                         {b.comment_count > 0 && <span title="comentários">💬 {b.comment_count}</span>}
@@ -457,6 +503,12 @@ function Shell({ user }) {
   const [selectedId, setSelectedId] = useState(null);
   const [newOpen, setNewOpen] = useState(false);
   const [error, setError] = useState('');
+  const [dark, setDark] = useState(() => document.body.classList.contains('dark'));
+
+  useEffect(() => {
+    document.body.classList.toggle('dark', dark);
+    localStorage.setItem('bugtracker_theme', dark ? 'dark' : 'light');
+  }, [dark]);
 
   function load() {
     api('/projects').then(setProjects).catch((err) => setError(err.message));
@@ -498,6 +550,9 @@ function Shell({ user }) {
         <div className="side-header">
           <span className="logo-dot" />
           BugTrack
+          <button type="button" className="theme-btn" onClick={() => setDark((d) => !d)} title={dark ? 'Tema claro' : 'Tema escuro'}>
+            {dark ? '☀️' : '🌙'}
+          </button>
         </div>
 
         {error && <p className="error side-error">{error}</p>}

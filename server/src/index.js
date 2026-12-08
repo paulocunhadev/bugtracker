@@ -13,9 +13,24 @@ const PORT = process.env.PORT || 3000;
 // Troque por um segredo forte (variavel de ambiente) antes de publicar.
 const JWT_SECRET = process.env.JWT_SECRET || 'troque-este-segredo-jwt-em-producao';
 
+// Seed opcional via env (útil no Docker): cria o usuário inicial se o banco estiver vazio.
+if (process.env.SEED_EMAIL && process.env.SEED_PASSWORD) {
+  if (!db.prepare('SELECT id FROM users LIMIT 1').get()) {
+    db.prepare('INSERT INTO users (name, email, password_hash) VALUES (?, ?, ?)').run(
+      process.env.SEED_NAME || 'Administrador',
+      String(process.env.SEED_EMAIL).toLowerCase(),
+      bcrypt.hashSync(process.env.SEED_PASSWORD, 12)
+    );
+    console.log(`Usuário inicial criado: ${process.env.SEED_EMAIL}`);
+  }
+}
+
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
+
+// Healthcheck simples — usado pelo Docker e pela suíte de testes (npm test)
+app.get('/api/health', (req, res) => res.json({ ok: true }));
 
 // ---------- uploads de screenshots (multer) ----------
 const UPLOADS_DIR = path.join(__dirname, '..', 'uploads');
@@ -159,12 +174,12 @@ app.get('/api/projects/:id/bugs', auth, (req, res) => {
 app.post('/api/projects/:id/bugs', auth, (req, res) => {
   const projectId = Number(req.params.id);
   if (!ownProject(res, projectId, req.user.id)) return null;
-  const { title, description = '', severity = 'medium', status = 'open' } = req.body || {};
+  const { title, description = '', severity = 'medium', status = 'open', assignee = '' } = req.body || {};
   if (!title || !String(title).trim()) return res.status(400).json({ error: 'Informe o titulo do bug' });
   if (!SEVERITIES.includes(severity)) return res.status(400).json({ error: 'Severidade invalida' });
   if (!STATUSES.includes(status)) return res.status(400).json({ error: 'Status invalido' });
-  const id = Number(db.prepare('INSERT INTO bugs (project_id, title, description, severity, status) VALUES (?, ?, ?, ?, ?)')
-    .run(projectId, String(title).trim(), description, severity, status).lastInsertRowid);
+  const id = Number(db.prepare('INSERT INTO bugs (project_id, title, description, severity, status, assignee) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(projectId, String(title).trim(), description, severity, status, String(assignee).trim()).lastInsertRowid);
   res.status(201).json(db.prepare('SELECT * FROM bugs WHERE id = ?').get(id));
 });
 
@@ -180,18 +195,19 @@ app.patch('/api/bugs/:id', auth, (req, res) => {
   const before = db.prepare('SELECT b.* FROM bugs b JOIN projects p ON p.id = b.project_id WHERE b.id = ? AND p.user_id = ?')
     .get(id, req.user.id);
   if (!before) return res.status(404).json({ error: 'Bug nao encontrado' });
-  const { title, description, severity, status } = req.body || {};
+  const { title, description, severity, status, assignee } = req.body || {};
   if (severity && !SEVERITIES.includes(severity)) return res.status(400).json({ error: 'Severidade invalida' });
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: 'Status invalido' });
   db.prepare(`
     UPDATE bugs SET title = COALESCE(?, title), description = COALESCE(?, description),
-      severity = COALESCE(?, severity), status = COALESCE(?, status), updated_at = datetime('now')
+      severity = COALESCE(?, severity), status = COALESCE(?, status), assignee = COALESCE(?, assignee),
+      updated_at = datetime('now')
     WHERE id = ?
-  `).run(title ?? null, description ?? null, severity ?? null, status ?? null, id);
+  `).run(title ?? null, description ?? null, severity ?? null, status ?? null, assignee ?? null, id);
 
   // registra no historico cada campo que mudou de fato
   const insHist = db.prepare('INSERT INTO bug_history (bug_id, user_id, field, old_value, new_value) VALUES (?, ?, ?, ?, ?)');
-  for (const [field, nv] of Object.entries({ title, description, severity, status })) {
+  for (const [field, nv] of Object.entries({ title, description, severity, status, assignee })) {
     if (nv != null && String(nv) !== String(before[field])) {
       insHist.run(id, req.user.id, field, String(before[field]), String(nv));
     }

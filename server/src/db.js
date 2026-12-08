@@ -6,7 +6,8 @@ import { fileURLToPath } from 'url';
 import fs from 'fs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const DB_PATH = path.join(__dirname, '..', 'data', 'app.db');
+// BUGTRACKER_DB permite apontar um banco isolado (usado pelos testes).
+export const DB_PATH = process.env.BUGTRACKER_DB || path.join(__dirname, '..', 'data', 'app.db');
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
@@ -39,6 +40,7 @@ db.exec(`
     description TEXT DEFAULT '',
     severity TEXT DEFAULT 'medium' CHECK (severity IN ('low','medium','high','critical')),
     status TEXT DEFAULT 'open' CHECK (status IN ('open','in_progress','resolved','closed')),
+    assignee TEXT DEFAULT '',
     created_at TEXT DEFAULT (datetime('now')),
     updated_at TEXT DEFAULT (datetime('now'))
   );
@@ -78,5 +80,9 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_files_bug ON bug_files(bug_id);
   CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id);
 `);
+
+// Migração idempotente: bancos criados antes de novas colunas ganham as que faltam.
+const bugCols = new Set(db.prepare('PRAGMA table_info(bugs)').all().map((c) => c.name));
+if (!bugCols.has('assignee')) db.exec("ALTER TABLE bugs ADD COLUMN assignee TEXT DEFAULT ''");
 
 export default db;

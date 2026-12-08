@@ -1,17 +1,23 @@
+[![CI](https://github.com/paulocunhadev/bugtracker/actions/workflows/ci.yml/badge.svg)](https://github.com/paulocunhadev/bugtracker/actions/workflows/ci.yml)
+
 # BugTrack — monólito React + SQLite para rastrear bugs dos seus projetos
 
-Backend **Express + node:sqlite** (SQLite nativo do Node) e frontend **React (Vite)**. Login com senha via hash **bcrypt**, sessão com **JWT**. Layout claro e limpo, tema escuro opcional não incluído (simplicidade). Não há nenhum estado global — só `useState`/`fetch`, sem React Router (o app tem 2 estados: login e projeto selecionado).
+Backend **Express + node:sqlite** (SQLite nativo do Node) e frontend **React (Vite)**. Login com senha via hash **bcrypt**, sessão com **JWT**. Tema claro e escuro com alternância persistente. Não há nenhum estado global — só `useState`/`fetch`, sem React Router (o app tem 2 estados: login e projeto selecionado).
 
 ## Estrutura
 
 ```
 .                              # raiz do monolito
 ├── .gitignore
-├── server/                    # API + SQLite (better-sqlite3)
+├── .github/workflows/ci.yml   # CI: testes da API + build do cliente a cada push
+├── Dockerfile                 # imagem multi-stage (build do client + só runtime)
+├── docker-compose.yml         # deploy com um comando, com volumes persistentes
+├── server/                    # API + SQLite (node:sqlite)
 │   ├── package.json
+│   ├── test/smoke.mjs         # suíte de fumaça da API (npm test)
 │   └── src/
 │       ├── index.js           # Express: auth, projetos e bugs; serve dist em prod
-│       ├── db.js              # node:sqlite - schema das tabelas
+│       ├── db.js              # schema das tabelas + migrações idempotentes
 │       └── seed.js            # cria o usuário inicial
 └── client/                    # React (Vite)
     ├── package.json
@@ -73,15 +79,58 @@ O `index.js` detecta se `client/dist` existe e passa a servir o app React junto 
 | GET | `/api/auth/me` | validar sessão |
 | GET/POST/PATCH/DELETE | `/api/projects` | CRUD de projetos |
 | GET | `/api/projects/:id/bugs` | lista com filtros `status`, `severity`, `q` |
-| POST | `/api/projects/:id/bugs` | criar bug |
-| PATCH/DELETE | `/api/bugs/:id` | editar / excluir |
+| POST | `/api/projects/:id/bugs` | criar bug (com `assignee` opcional) |
+| PATCH/DELETE | `/api/bugs/:id` | editar / excluir (registra no histórico) |
+| GET/POST | `/api/bugs/:id/comments` | comentar / listar comentários |
+| GET | `/api/bugs/:id/history` | histórico de alterações (quem, o que, quando) |
+| GET | `/api/bugs/:id/files` | lista capturas de tela do bug |
+| POST | `/api/bugs/:id/screenshots` | upload multipart (campo `image`, até 5MB) |
+| DELETE | `/api/files/:id` | excluir uma captura |
+| GET | `/api/health` | healthcheck (Docker/CI) |
 
 ## Funcionalidades do client
 
 - Tela de login com abas *Entrar* / *Criar conta*; token JWT em `localStorage`.
 - Sidebar com projetos (cor + contagem de bugs), criar projeto, sair.
-- Lista de bugs com busca por título/descrição, filtro de status e severidade.
+- Kanban com 4 colunas (Aberto → Em andamento → Resolvido → Fechado) e **arrastar-e-soltar** entre statuses.
+- Campos do bug: severidade, status e **responsável** (opcional); o responsável aparece no card.
+- Comentários e **histórico automático** de alterações dentro do modal de edição.
+- Upload de **capturas de tela** no modal do bug; imagens só são servidas com token JWT.
+- Botões **⬇ CSV / ⬇ JSON** para exportar a lista atual (respeitando os filtros ativos).
+- **Tema escuro**: botão 🌙/☀️ na barra lateral, preferência salva em `localStorage`.
 - Modais para criar/editar bug e para novo projeto.
+
+## Testes
+
+A suíte de fumaça sobe um servidor isolado (banco temporário + porta aleatória) e exercita login, projetos, bugs com responsável, kanban, histórico, comentários, uploads e isolamento entre usuários:
+
+```bash
+cd server && npm test    # 24 verificações; sai com código 1 se alguma falhar
+```
+
+O mesmo roda no **CI do GitHub Actions** a cada push (`npm test` na API + `npm run build` no cliente).
+
+## Publicar com Docker
+
+```bash
+docker compose up -d --build    # sobe a API + frontend na porta 3000
+```
+
+O `docker-compose.yml` já monta `server/data` (banco) e `server/uploads` (capturas) como volumes — os dados sobrevivem a redeploys. Variáveis úteis:
+
+| Env | Função |
+|---|---|
+| `JWT_SECRET` | **obrigatório em produção** (troque o padrão!) |
+| `SEED_EMAIL` / `SEED_PASSWORD` / `SEED_NAME` | cria o usuário inicial se o banco estiver vazio |
+
+Só com Docker CLI, sem compose:
+
+```bash
+docker build -t bugtracker .
+docker run --rm -p 3000:3000 -v $PWD/data:/app/server/data -e JWT_SECRET=... bugtracker
+```
+
+Para VPS/nuvem (Render, Railway, Coolify): a imagem final é `node:22-alpine`, escuta na porta **3000** e serve API + SPA no mesmo processo — só mapeie a porta da plataforma para 3000.
 
 ## Licença
 

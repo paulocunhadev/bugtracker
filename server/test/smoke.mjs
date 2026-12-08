@@ -1,0 +1,123 @@
+// Suíte de fumaça da API — rode com `npm test` (dentro de server/).
+// Sobe um servidor isolado (banco temporário + porta aleatória), exercita
+// login, projetos, bugs, kanban, histórico, comentários e uploads.
+// Sai com código 1 se qualquer verificação falhar — é isso que o CI usa.
+import { spawn, spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url)).replace(/[\\/]test$/i, '');
+const DB_FILE = path.join(os.tmpdir(), `bugtracker-smoke-${process.pid}-${crypto.randomBytes(6).toString('hex')}.db`);
+const PORT = 39000 + crypto.randomInt(1, 5000);
+
+let failed = 0;
+const check = (name, ok, extra = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'} | ${name}${extra && !ok ? ` (${extra})` : ''}`);
+  if (!ok) failed++;
+};
+
+// PNG de 1x1 transparente (bytes válidos para o fileFilter do multer)
+const PNG_B64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+
+const env = { ...process.env, PORT: String(PORT), BUGTRACKER_DB: DB_FILE, NODE_ENV: 'test' };
+let server = null;
+
+try {
+  // 1) sobe o servidor isolado
+  server = spawn('node', ['src/index.js'], { cwd: SERVER_DIR, env, stdio: 'ignore' });
+
+  // espera o health responder (porta aleatória ⇒ pequena chance de EADDRINUSE)
+  let healthy = false;
+  for (let i = 0; i < 60 && !healthy; i++) {
+    try {
+      const r = await fetch(`http://127.0.0.1:${PORT}/api/health`);
+      healthy = r.ok && (await r.json()).ok === true;
+    } catch { /* ainda não subiu */ }
+    if (!healthy) await new Promise((res) => setTimeout(res, 100));
+  }
+  check('servidor sobe e /api/health responde', healthy);
+  if (!healthy) throw new Error('servidor não ficou de pé');
+
+  const base = `http://127.0.0.1:${PORT}/api`;
+  const post = (p, body, hdrs = {}) => fetch(`${base}${p}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...hdrs }, body: JSON.stringify(body) });
+
+  // 2) cria o usuário de teste via seed
+  const seeded = spawnSync('node', ['src/seed.js', 'smoke@example.com', 'senha12345', 'Smoke Test'], { cwd: SERVER_DIR, env, encoding: 'utf8' });
+  check('seed cria usuário inicial', seeded.status === 0 && /Usuario criado|ja existe/i.test(seeded.stdout || ''), seeded.stderr);
+
+  // 3) login (e login errado deve falhar)
+  const login = await post('/auth/login', { email: 'smoke@example.com', password: 'senha12345' }).then((r) => r.json());
+  check('login funciona e retorna token', !!login.token && login.user?.email === 'smoke@example.com');
+  const bad = await post('/auth/login', { email: 'smoke@example.com', password: 'senhaerrada123' });
+  check('senha errada => 401', bad.status === 401);
+
+  const auth = { Authorization: `Bearer ${login.token}` };
+
+  // 4) projeto + bug com atribuído
+  const proj = await post('/projects', { name: 'Projeto Smoke', color: '#123456' }, auth).then((r) => r.json());
+  check('criar projeto', proj.id > 0);
+  const bug = await post(`/projects/${proj.id}/bugs`, { title: 'Bug de fumaça', description: 'linha\numa descrição', severity: 'critical', assignee: 'Ana' }, auth).then((r) => r.json());
+  check('criar bug (severity critical)', bug.id > 0);
+  check('campo assignee gravado', bug.assignee === 'Ana');
+
+  const badSev = await post(`/projects/${proj.id}/bugs`, { title: 'x', severity: 'foo' }, auth);
+  check('severidade inválida => 400', badSev.status === 400);
+
+  // 5) kanban (PATCH de status) + histórico registra a mudança
+  const st = await fetch(`${base}/bugs/${bug.id}`, { method: 'PATCH', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'in_progress' }) });
+  check('kanban PATCH status -> in_progress', st.ok);
+  const asg = await fetch(`${base}/bugs/${bug.id}`, { method: 'PATCH', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ assignee: 'Bruno' }) });
+  check('PATCH assignee ok', asg.ok);
+
+  const hist = await fetch(`${base}/bugs/${bug.id}/history`, { headers: auth }).then((r) => r.json());
+  check('histórico registra status', Array.isArray(hist) && hist.some((h) => h.field === 'status' && h.new_value === 'in_progress'));
+  check('histórico registra assignee (Ana -> Bruno)', hist.some((h) => h.field === 'assignee' && h.old_value === 'Ana' && h.new_value === 'Bruno'));
+
+  // 6) comentários
+  const com = await post(`/bugs/${bug.id}/comments`, { text: 'reproduzi no Chrome 125' }, auth);
+  check('comentar (201)', com.status === 201);
+  const comments = await fetch(`${base}/bugs/${bug.id}/comments`, { headers: auth }).then((r) => r.json());
+  check('listar comentários', Array.isArray(comments) && comments.length === 1 && /Chrome/.test(comments[0].text));
+  const emptyCom = await post(`/bugs/${bug.id}/comments`, { text: '   ' }, auth);
+  check('comentário vazio => 400', emptyCom.status === 400);
+
+  // 7) upload de screenshot (multipart, campo image)
+  const fd = new FormData();
+  fd.append('image', new Blob([Buffer.from(PNG_B64, 'base64')], { type: 'image/png' }), 'fumaça.png');
+  const up = await fetch(`${base}/bugs/${bug.id}/screenshots`, { method: 'POST', headers: auth, body: fd });
+  check('upload de screenshot (201)', up.status === 201);
+  const files = await fetch(`${base}/bugs/${bug.id}/files`, { headers: auth }).then((r) => r.json());
+  check('listar arquivos do bug', Array.isArray(files) && files.length === 1 && files[0].url?.startsWith('/uploads/'));
+
+  // 8) imagem só com token (sem header => 401; Bearer ou ?token= => 200)
+  const imgNoTok = await fetch(`http://127.0.0.1:${PORT}${files[0].url}`);
+  check('imagem sem token => 401', imgNoTok.status === 401);
+  const imgTok = await fetch(`http://127.0.0.1:${PORT}${files[0].url}`, { headers: auth });
+  check('imagem com Bearer => 200', imgTok.status === 200);
+  const imgQ = await fetch(`http://127.0.0.1:${PORT}${files[0].url}?token=${login.token}`);
+  check('imagem via ?token= => 200 (para <img>)', imgQ.status === 200);
+
+  // 9) isolamento entre usuários: outro usuário não vê nem mexe no bug
+  const reg = await post('/auth/register', { name: 'Outro', email: `outro-${crypto.randomBytes(4).toString('hex')}@x.com`, password: 'senha12345' }).then((r) => r.json());
+  check('registrar novo usuário', !!reg.token);
+  const otherAuth = { Authorization: `Bearer ${reg.token}` };
+  const otherView = await fetch(`${base}/bugs/${bug.id}`, { headers: otherAuth }); // PATCH de outro usuário
+  const otherPatch = await fetch(`${base}/bugs/${bug.id}`, { method: 'PATCH', headers: { ...otherAuth, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'hacked' }) });
+  check('outro usuário não altera bug alheio (404)', otherPatch.status === 404);
+
+  // 10) limpeza via API (remove o arquivo do disco de uploads também)
+  const del = await fetch(`${base}/files/${files[0].id}`, { method: 'DELETE', headers: auth });
+  check('excluir arquivo (204)', del.status === 204);
+} catch (err) {
+  console.error('Erro inesperado:', err.message);
+  failed++;
+} finally {
+  server?.kill();
+  try { fs.rmSync(DB_FILE, { force: true }); } catch {}
+}
+
+console.log(failed === 0 ? '\n✅ Todos os testes passaram' : `\n❌ ${failed} verificação(ões) falharam`);
+process.exit(failed === 0 ? 0 : 1);

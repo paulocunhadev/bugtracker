@@ -1,0 +1,18 @@
+# BugTrack em um só container: API + frontend na porta 3000.
+# Uso (na raiz do projeto):
+#   docker compose up -d --build
+# Defina JWT_SECRET antes de publicar; SEED_* cria o usuário inicial se o banco estiver vazio.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      JWT_SECRET: ${JWT_SECRET:-troque-este-segredo-em-producao}
+      SEED_NAME: ${SEED_NAME:-Administrador}
+      SEED_EMAIL: ${SEED_EMAIL:-admin@exemplo.com}
+      SEED_PASSWORD: ${SEED_PASSWORD:-definasuaSenha123}
+    volumes:
+      - ./server/data:/app/server/data        # banco SQLite (persistente)
+      - ./server/uploads:/app/server/uploads  # capturas de tela (persistentes)
