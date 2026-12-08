@@ -16,7 +16,8 @@ export default async function api(path, { method = 'GET', body } = {}) {
     body: body != null ? JSON.stringify(body) : undefined,
   });
 
-  const data = res.status === 204 ? null : await res.json().catch(() => ({}));
+  // corpo vazio vira null (nunca {}) — um {} truthy enganaria sessões inválidas
+  const data = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error || `Erro ${res.status}`);
   return data;
 }

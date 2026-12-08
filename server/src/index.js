@@ -67,12 +67,20 @@ function auth(req, res, next) {
   if (!header || !header.startsWith('Bearer ')) {
     return res.status(401).json({ error: 'Nao autenticado' });
   }
+  let payload;
   try {
-    req.user = jwt.verify(header.slice(7), JWT_SECRET);
-    next();
+    payload = jwt.verify(header.slice(7), JWT_SECRET);
   } catch {
-    res.status(401).json({ error: 'Sessao invalida ou expirada' });
+    return res.status(401).json({ error: 'Sessao invalida ou expirada' });
   }
+
+  // O token só vale se o usuário ainda existir no banco — contas excluídas ou
+  // bancos recriados revogam sessões antigas (evita inserts com user_id fantasma).
+  const row = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(Number(payload.id));
+  if (!row) return res.status(401).json({ error: 'Sessao invalida' });
+
+  req.user = row;
+  next();
 }
 
 // ---------- auth ----------

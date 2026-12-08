@@ -4,12 +4,16 @@
 // Sai com código 1 se qualquer verificação falhar — é isso que o CI usa.
 import { spawn, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
+import jwt from 'jsonwebtoken';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url)).replace(/[\\/]test$/i, '');
+
+// mesmo segredo que o servidor usa quando JWT_SECRET não está definido
+const JWT_SECRET_DEFAULT = process.env.JWT_SECRET || 'troque-este-segredo-jwt-em-producao';
 const DB_FILE = path.join(os.tmpdir(), `bugtracker-smoke-${process.pid}-${crypto.randomBytes(6).toString('hex')}.db`);
 const PORT = 39000 + crypto.randomInt(1, 5000);
 
@@ -103,6 +107,11 @@ try {
   // 9) isolamento entre usuários: outro usuário não vê nem mexe no bug
   const reg = await post('/auth/register', { name: 'Outro', email: `outro-${crypto.randomBytes(4).toString('hex')}@x.com`, password: 'senha12345' }).then((r) => r.json());
   check('registrar novo usuário', !!reg.token);
+
+  // token assinado válido, porém para usuário que não existe no banco => 401
+  const ghostTok = jwt.sign({ id: 9999, name: 'Fantasma' }, JWT_SECRET_DEFAULT);
+  const ghostMe = await fetch(`${base}/auth/me`, { headers: { Authorization: `Bearer ${ghostTok}` } });
+  check('token de usuário inexistente => 401 (sem insert fantasma)', ghostMe.status === 401);
   const otherAuth = { Authorization: `Bearer ${reg.token}` };
   const otherView = await fetch(`${base}/bugs/${bug.id}`, { headers: otherAuth }); // PATCH de outro usuário
   const otherPatch = await fetch(`${base}/bugs/${bug.id}`, { method: 'PATCH', headers: { ...otherAuth, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'hacked' }) });
