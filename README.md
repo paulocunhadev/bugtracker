@@ -82,3 +82,7 @@ O `index.js` detecta se `client/dist` existe e passa a servir o app React junto 
 - Sidebar com projetos (cor + contagem de bugs), criar projeto, sair.
 - Lista de bugs com busca por título/descrição, filtro de status e severidade.
 - Modais para criar/editar bug e para novo projeto.
+
+## Licença
+
+Este projeto é distribuído sob a **GNU General Public License v3.0** — veja o arquivo [LICENSE](LICENSE).
