@@ -27,7 +27,7 @@ export default function SearchBox({ onOpen }) {
   return (
     <div className="searchbox" ref={boxRef}>
       <input
-        placeholder="🔎 Busca global…"
+        placeholder="Busca global…"
         value={q}
         onFocus={() => { openRef.current = true; }}
         onBlur={() => setTimeout(() => { if (!openRef.current) openRef.current = false; }, 120)}

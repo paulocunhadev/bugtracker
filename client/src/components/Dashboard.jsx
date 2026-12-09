@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import api from '../api.js';
 
 const STATUS_PT = { open: 'Aberto', in_progress: 'Em andamento', resolved: 'Resolvido', closed: 'Fechado' };
-const STATUS_COLOR = { open: '#f59e0b', in_progress: '#3b82f6', resolved: '#10b981', closed: '#8b8fa3' };
+const STATUS_COLOR = { open: 'var(--status-open)', in_progress: 'var(--status-progress)', resolved: 'var(--status-resolved)', closed: 'var(--status-closed)' };
 const SEV_PT = { low: 'Baixa', medium: 'Média', high: 'Alta', critical: 'Crítica' };
-const SEV_COLOR = { low: '#10b981', medium: '#f59e0b', high: '#ef4444', critical: '#b91c1c' };
+const SEV_COLOR = { low: 'var(--sev-low)', medium: 'var(--sev-medium)', high: 'var(--sev-high)', critical: 'var(--sev-critical)' };
 
 export default function Dashboard({ onOpenProject }) {
   const [bugs, setBugs] = useState(null);
@@ -30,12 +30,12 @@ export default function Dashboard({ onOpenProject }) {
   const mediaDias = done.length ? Math.round(done.reduce((t, b) => t + (new Date(b.updated_at) - new Date(b.created_at)), 0) / (done.length * 86400e3)) : null;
 
   const metricas = [
-    { label: 'Abertos', valor: abertos, icon: '📌', tone: abertos > 0 ? 'info' : '' },
-    { label: 'Atrasados (vencidos)', valor: atrasados, icon: '⏰', tone: atrasados > 0 ? 'warn' : '' },
-    { label: 'Novos nos últimos 7 dias', valor: novos7, icon: '✨', tone: novos7 > 0 ? 'info' : '' },
-    { label: 'Resolvidos nos últimos 7 dias', valor: resolvidos7, icon: '✅', tone: resolvidos7 > 0 ? 'ok' : '' },
-    { label: 'Resolvidos + fechados', valor: resolvidos, icon: '🏁', tone: '' },
-    { label: 'Tempo médio até resolver (dias)', valor: mediaDias ?? '—', icon: '⏱️', tone: '' },
+    { label: 'Abertos', valor: abertos, tone: abertos > 0 ? 'info' : '' },
+    { label: 'Atrasados (vencidos)', valor: atrasados, tone: atrasados > 0 ? 'warn' : '' },
+    { label: 'Novos nos últimos 7 dias', valor: novos7, tone: novos7 > 0 ? 'info' : '' },
+    { label: 'Resolvidos nos últimos 7 dias', valor: resolvidos7, tone: resolvidos7 > 0 ? 'ok' : '' },
+    { label: 'Resolvidos + fechados', valor: resolvidos, tone: '' },
+    { label: 'Tempo médio até resolver (dias)', valor: mediaDias ?? '—', tone: '' },
   ];
 
   const projMap = {};
@@ -49,18 +49,17 @@ export default function Dashboard({ onOpenProject }) {
   const saude = total ? Math.round((resolvidos / total) * 100) : 0;
   return (
     <div className="dash-wrap">
-      <header className="p-head"><h1>📊 Painel geral</h1><p className="p-desc">Métricas de todos os seus projetos, calculadas ao vivo.</p></header>
+      <header className="p-head"><h1>Painel geral</h1><p className="p-desc">Métricas de todos os seus projetos, calculadas ao vivo.</p></header>
 
       {total === 0 ? (
         <div className="empty">
-          <div className="empty-emoji">🪲</div>
+          <div className="empty-mark" />
           <p>Nenhum bug registrado ainda — crie um projeto e comece a rastrear!</p>
         </div>
       ) : (<>
         <div className="dash-grid">
           {metricas.map((m) => (
             <div key={m.label} className={'metric' + (m.tone ? ' metric-' + m.tone : '')}>
-              <span className="metric-icon">{m.icon}</span>
               <strong>{m.valor}</strong>
               <span>{m.label}</span>
             </div>
@@ -109,7 +108,7 @@ export default function Dashboard({ onOpenProject }) {
           {recentes.map((b) => (
             <button key={b.id} type="button" className="recent-item" onClick={() => onOpenProject(b.project_id)}>
               <span><b>{b.title}</b></span>
-              <span className="dash-sub">{b.project_name} · {STATUS_PT[b.status] || b.status}{b.due_date ? ' · 📅 ' + b.due_date : ''}</span>
+              <span className="dash-sub">{b.project_name} · {STATUS_PT[b.status] || b.status}{b.due_date ? ' · ' + b.due_date : ''}</span>
             </button>
           ))}
         </section>

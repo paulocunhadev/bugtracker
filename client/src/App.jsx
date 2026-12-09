@@ -5,18 +5,18 @@ import { md } from './md.js';
 import api, { apiFormData, clearToken, getToken, imgSrc, setToken } from './api.js';
 
 const STATUS = [
-  { key: 'open', label: 'Aberto', color: '#f59e0b' },
-  { key: 'in_progress', label: 'Em andamento', color: '#3b82f6' },
-  { key: 'resolved', label: 'Resolvido', color: '#10b981' },
-  { key: 'closed', label: 'Fechado', color: '#64748b' },
+  { key: 'open', label: 'Aberto', color: 'var(--status-open)' },
+  { key: 'in_progress', label: 'Em andamento', color: 'var(--status-progress)' },
+  { key: 'resolved', label: 'Resolvido', color: 'var(--status-resolved)' },
+  { key: 'closed', label: 'Fechado', color: 'var(--status-closed)' },
 ];
 const SEV = [
-  { key: 'low', label: 'Baixa', color: '#64748b' },
-  { key: 'medium', label: 'Média', color: '#3b82f6' },
-  { key: 'high', label: 'Alta', color: '#ea580c' },
-  { key: 'critical', label: 'Crítica', color: '#dc2626' },
+  { key: 'low', label: 'Baixa', color: 'var(--sev-low)' },
+  { key: 'medium', label: 'Média', color: 'var(--sev-medium)' },
+  { key: 'high', label: 'Alta', color: 'var(--sev-high)' },
+  { key: 'critical', label: 'Crítica', color: 'var(--sev-critical)' },
 ];
-const PALETTE = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899'];
+const PALETTE = ['#e8501a', '#3d5a80', '#4e7d43', '#a8791a', '#8c2416', '#6b6556'];
 
 const STATUS_LABEL = Object.fromEntries(STATUS.map((s) => [s.key, s.label]));
 const SEV_COLOR = Object.fromEntries(SEV.map((s) => [s.key, s.color]));
@@ -281,17 +281,17 @@ function BugForm({ editing, onClose }) {
           </label>
           <div className="row">
             <label>
-              📅 Prazo (opcional)
+              Prazo (opcional)
               <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
             </label>
             <label>
-              🖥️ Sistema operacional
+              Sistema operacional
               <input value={envOs} onChange={(e) => setEnvOs(e.target.value)} placeholder="Windows 11, Ubuntu 24.04…" />
             </label>
           </div>
           <div className="row">
             <label>
-              🌐 Navegador / app
+              Navegador / app
               <input value={envBr} onChange={(e) => setEnvBr(e.target.value)} placeholder="Chrome 126…" />
             </label>
             <label>
@@ -322,7 +322,7 @@ function BugForm({ editing, onClose }) {
 
           {isEdit ? (
             <div className="detail">
-              <h3 className="section-title">💬 Comentários</h3>
+              <h3 className="section-title"><span className="sec-mark" />Comentários</h3>
               {comments.length === 0 ? (
                 <p className="hint">Nada por aqui. Anote coisas como "só reprovo no Firefox" ou "fixado na v2.1".</p>
               ) : comments.map((c) => (
@@ -336,7 +336,7 @@ function BugForm({ editing, onClose }) {
                 <button type="button" className="btn btn-outline" onClick={addComment} disabled={!newComment.trim()}>Comentar</button>
               </div>
 
-              <h3 className="section-title">🔗 Relações</h3>
+              <h3 className="section-title"><span className="sec-mark" />Relações</h3>
               {rels.length === 0 ? (
                 <p className="hint">Sem relações — vincule bugs bloqueados, duplicados ou o bug pai.</p>
               ) : rels.map((r) => (
@@ -355,7 +355,7 @@ function BugForm({ editing, onClose }) {
                 <button type="button" className="btn btn-outline" onClick={linkRel} disabled={!relTarget.trim()}>Vincular</button>
               </div>
 
-              <h3 className="section-title">🕘 Histórico</h3>
+              <h3 className="section-title"><span className="sec-mark" />Histórico</h3>
               {history.length === 0 ? (
                 <p className="hint">Sem alterações registradas ainda.</p>
               ) : history.map((h, i) => (
@@ -366,7 +366,7 @@ function BugForm({ editing, onClose }) {
                 </div>
               ))}
 
-              <h3 className="section-title">📷 Capturas de tela</h3>
+              <h3 className="section-title"><span className="sec-mark" />Capturas de tela</h3>
               {files.length === 0 ? (
                 <p className="hint">Nenhuma imagem anexada.</p>
               ) : (
@@ -585,14 +585,14 @@ function ProjectView({ project, role }) {
           <option value="">Todas as labels</option>
           {projectLabels.map((l) => <option key={l.name} value={l.name}>{l.name} ({l.count})</option>)}
         </select>
-        <button type="button" className="btn btn-outline sel" onClick={() => exportBugs('csv')} title="Baixar CSV da lista filtrada">⬇ CSV</button>
-        <button type="button" className="btn btn-outline sel" onClick={() => exportBugs('json')} title="Baixar JSON da lista filtrada">⬇ JSON</button>
+        <button type="button" className="btn btn-outline sel" onClick={() => exportBugs('csv')} title="Baixar CSV da lista filtrada">CSV</button>
+        <button type="button" className="btn btn-outline sel" onClick={() => exportBugs('json')} title="Baixar JSON da lista filtrada">JSON</button>
         <select className="sel" value={viewId} onChange={(e) => { setViewId(e.target.value); const v = views.find((x) => String(x.id) === e.target.value); if (v) applyView(v); }} title="Views salvas deste projeto">
-          <option value="">👁 Views</option>
+          <option value="">Views</option>
           {views.map((v) => <option key={v.id} value={String(v.id)}>{v.name}</option>)}
         </select>
-        <button type="button" className="btn btn-outline sel" onClick={saveView} title="Salvar filtros atuais como view">💾 View</button>
-        <label className="btn btn-outline sel" title="Importar bugs de CSV ou JSON">⬆ Importar<input type="file" accept=".csv,.json" onChange={importFile} hidden /></label>
+        <button type="button" className="btn btn-outline sel" onClick={saveView} title="Salvar filtros atuais como view">View</button>
+        <label className="btn btn-outline sel" title="Importar bugs de CSV ou JSON">Importar<input type="file" accept=".csv,.json" onChange={importFile} hidden /></label>
         {!isViewer && <button type="button" className="btn btn-primary" onClick={() => setEditing({ projectId: project.id, id: null })}>+ Novo bug</button>}
       </div>
 
@@ -600,7 +600,7 @@ function ProjectView({ project, role }) {
         <p className="hint">Carregando…</p>
       ) : bugs.length === 0 && !q && !statusFilter && !severityFilter && !assigneeFilter.trim() && !labelFilter ? (
         <div className="empty">
-          <div className="empty-emoji">🪲</div>
+          <div className="empty-mark" />
           <p>Nenhum bug neste projeto ainda.</p>
           <button type="button" className="btn btn-primary" onClick={() => setEditing({ projectId: project.id, id: null })}>Registrar o primeiro bug</button>
         </div>
@@ -639,10 +639,10 @@ function ProjectView({ project, role }) {
                     <strong>{b.title}</strong>
                     {b.description && <p className="kdesc">{truncate(b.description, 120)}</p>}
                     {b.due_date && ["open", "in_progress"].includes(b.status) ? (
-                      <span className={'due' + ((b.due_date < new Date().toISOString().slice(0, 10)) ? ' due-overdue' : '' )}>📅 {b.due_date}</span>
+                      <span className={'due' + ((b.due_date < new Date().toISOString().slice(0, 10)) ? ' due-overdue' : '' )}>{b.due_date}</span>
                     ) : null}
                     {(b.assignee || b.environment_os || b.environment_browser) && (
-                      <div className="kmeta muted"><span title="responsável">👤 {b.assignee}</span>{(b.environment_os || b.environment_browser) && <span title="ambiente">🖥️ {[b.environment_os, b.environment_browser].filter(Boolean).join(' · ')}</span>}</div>
+                      <div className="kmeta muted"><span title="responsável">{b.assignee}</span>{(b.environment_os || b.environment_browser) && <span title="ambiente">{[b.environment_os, b.environment_browser].filter(Boolean).join(' · ')}</span>}</div>
                     )}
                     {(b.labels?.length ?? 0) > 0 && (
                       <div className="chip-row">
@@ -652,8 +652,8 @@ function ProjectView({ project, role }) {
                     )}
                     {(b.comment_count > 0 || b.file_count > 0) && (
                       <div className="kmeta muted">
-                        {b.comment_count > 0 && <span title="comentários">💬 {b.comment_count}</span>}
-                        {b.file_count > 0 && <span title="capturas">📷 {b.file_count}</span>}
+                        {b.comment_count > 0 && <span className="tick com" title="comentários">{b.comment_count}</span>}
+                        {b.file_count > 0 && <span className="tick shot" title="capturas de tela">{b.file_count}</span>}
                       </div>
                     )}
                   </article>
@@ -748,14 +748,14 @@ function Shell({ user }) {
           <span className="logo-dot" />
           BugTrack
           <button type="button" className="theme-btn" onClick={() => setDark((d) => !d)} title={dark ? 'Tema claro' : 'Tema escuro'}>
-            {dark ? '☀️' : '🌙'}
+            {dark ? 'CLARO' : 'ESCURO'}
           </button>
         </div>
 
         {error && <p className="error side-error">{error}</p>}
 
         <SearchBox onOpen={(bug) => { setSelectedId(bug.project_id); setDash(false); }} />
-        <button type="button" className={'panel-btn' + (dash ? ' panel-active' : '')} onClick={() => { setSelectedId(null); setDash((d) => !d); }}>📊 Painel geral</button>
+        <button type="button" className={'panel-btn' + (dash ? ' panel-active' : '')} onClick={() => { setSelectedId(null); setDash((d) => !d); }}>Painel geral</button>
 
         <ul className="proj-list">
           {projects.map((p) => (
@@ -778,7 +778,7 @@ function Shell({ user }) {
       <main className="main">
         {dash ? <Dashboard onOpenProject={(pid) => { setDash(false); setSelectedId(pid); }} /> : selected ? <ProjectView project={selected} role={user.role} /> : (
           <div className="empty">
-            <div className="empty-emoji">🪲</div>
+            <div className="empty-mark" />
             <p>{projects.length === 0 ? 'Nenhum projeto ainda — crie um na barra lateral.' : 'Escolha um projeto para ver seus bugs.'}</p>
           </div>
         )}
