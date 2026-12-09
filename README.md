@@ -25,9 +25,9 @@ Backend **Express + node:sqlite** (SQLite nativo do Node) e frontend **React (Vi
     ├── index.html
     └── src/
         ├── main.jsx
-        ├── App.jsx            # login, sidebar, lista de bugs e modais
+        ├── App.jsx            # login, sidebar, painel geral, board e modais
         ├── api.js             # fetch com token JWT
-        └── styles.css         # tema claro, cinza + azul
+        └── styles.css         # design tokens BRUTAL LEDGER (papel/carvão), fontes Space Grotesk/IBM Plex
 ```
 
 ## Iniciar tudo com um clique
@@ -96,8 +96,9 @@ O `index.js` detecta se `client/dist` existe e passa a servir o app React junto 
 - Campos do bug: severidade, status e **responsável** (opcional); o responsável aparece no card.
 - Comentários e **histórico automático** de alterações dentro do modal de edição.
 - Upload de **capturas de tela** no modal do bug; imagens só são servidas com token JWT.
-- Botões **⬇ CSV / ⬇ JSON** para exportar a lista atual (respeitando os filtros ativos).
-- **Tema escuro**: botão 🌙/☀️ na barra lateral, preferência salva em `localStorage`.
+- Botões **CSV / JSON** para exportar a lista atual (respeitando os filtros ativos).
+- **Tema claro/escuro**: alternância persistente com botão de micro-label mono (`CLARO`/`ESCURO`) no sidebar; preferência salva em `localStorage`; design tokens BRUTAL LEDGER.
+- **Responsivo**: drawer de projetos ≤768px com hamburger flutuante e scrim ao abrir; **Painel geral** redesenhado (health bar, distribuição por status/severidade).
 - **Labels/tags**: etiquetas por bug (chips no formulário, Enter adiciona); filtros de label e responsável na toolbar; coluna "Labels" na exportação CSV/JSON; mudanças de labels entram no histórico do bug.
 - Modais para criar/editar bug e para novo projeto.
 
