@@ -145,6 +145,41 @@ try {
   // 10) limpeza via API (remove o arquivo do disco de uploads também)
   const del = await fetch(`${base}/files/${files[0].id}`, { method: 'DELETE', headers: auth });
   check('excluir arquivo (204)', del.status === 204);
+
+  // ── Sprints (bloco auto-contido; cria projeto próprios) ──
+  const spAuth = { Authorization: 'Bearer ' + login.token };
+  const jsonH = { ...spAuth, 'Content-Type': 'application/json' };
+  const spProj = await (await fetch(`http://127.0.0.1:${PORT}/api/projects`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Sprint Smoke' }) })).json();
+  const s1res = await fetch(`http://127.0.0.1:${PORT}/api/projects/${spProj.id}/sprints`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Sprint 1', start_date: '2026-12-01', end_date: '2026-12-31' }) });
+  const s1 = s1res.ok ? await s1res.json() : {};
+  check('criar sprint (201, planejado)', s1res.status === 201 && !!s1.id && s1.status === 'planejado');
+  const act1 = await fetch(`http://127.0.0.1:${PORT}/api/sprints/${s1.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ status: 'ativo' }) });
+  check('ativar sprint 1 (200)', act1.status === 200);
+  const s2res = await fetch(`http://127.0.0.1:${PORT}/api/projects/${spProj.id}/sprints`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Sprint 2' }) });
+  const s2 = s2res.ok ? await s2res.json() : {};
+  const dup = await fetch(`http://127.0.0.1:${PORT}/api/sprints/${s2.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ status: 'ativo' }) });
+  check('segundo ativo => 409', dup.status === 409);
+  const badDate = await fetch(`http://127.0.0.1:${PORT}/api/projects/${spProj.id}/sprints`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'X', start_date: '31-12-2026' }) });
+  check('data malformada => 400', badDate.status === 400);
+
+  // ejetar ao deletar + cascade de projeto (Review Focus #1 e #2)
+  const bugX = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${spProj.id}/bugs`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'Bug do sprint' }) })).json();
+  const delS = await fetch(`http://127.0.0.1:${PORT}/api/sprints/${s1.id ?? 0}`, { method: 'DELETE', headers: spAuth });
+  check('deletar sprint (200)', delS.status === 200);
+  const back = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${spProj.id}/bugs`, { headers: spAuth })).json();
+  check('bug sobrevive e volta ao backlog após delete', Array.isArray(back) && back.some((b) => b.id === bugX.id && !b.sprint_id));
+
+  // viewer não escreve sprints (writeGuard roda antes do ownership, 403 garantido — Review Focus #3)
+  const vEmail = `view-${crypto.randomBytes(4).toString('hex')}@x.com`;
+  await fetch(`${base}/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'View', email: vEmail, password: 'senha12345' }) });
+  const vuAuth = await (await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: vEmail, password: 'senha12345' }) })).json();
+  // rebaixa para viewer antes de tentar escrever (usuários novos nascem editor)
+  await fetch(`${base}/users/me/role`, { method: 'PATCH', headers: { Authorization: `Bearer ${vuAuth.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'viewer' }) });
+  const vSprint = await fetch(`http://127.0.0.1:${PORT}/api/projects/${spProj.id}/sprints`, { method: 'POST', headers: { Authorization: `Bearer ${vuAuth.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'X' }) });
+  check('viewer cria sprint => 403', vSprint.status === 403);
+
+  const delProj = await fetch(`http://127.0.0.1:${PORT}/api/projects/${spProj.id}`, { method: 'DELETE', headers: spAuth });
+  check('excluir projeto com sprints (204)', delProj.status === 204);
 } catch (err) {
   console.error('Erro inesperado:', err.message);
   failed++;

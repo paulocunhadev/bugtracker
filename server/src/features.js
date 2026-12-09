@@ -17,12 +17,18 @@ function init() {
     id INTEGER PRIMARY KEY AUTOINCREMENT, bug_id INTEGER NOT NULL REFERENCES bugs(id) ON DELETE CASCADE,
     target_bug_id INTEGER NOT NULL REFERENCES bugs(id) ON DELETE CASCADE,
     kind TEXT NOT NULL CHECK (kind IN ('parent','blocked','duplicate')), created_at TEXT DEFAULT (datetime('now')));`);
+  db.exec(`CREATE TABLE IF NOT EXISTS sprints (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planejado' CHECK (status IN ('planejado','ativo','fechado')),
+    start_date TEXT DEFAULT '', end_date TEXT DEFAULT '', created_at TEXT DEFAULT (datetime('now')));`);
   const adds = [
     "ALTER TABLE bugs ADD COLUMN due_date TEXT DEFAULT ''",
     "ALTER TABLE bugs ADD COLUMN environment_os TEXT DEFAULT ''",
     "ALTER TABLE bugs ADD COLUMN environment_browser TEXT DEFAULT ''",
     "ALTER TABLE bugs ADD COLUMN environment_version TEXT DEFAULT ''",
     "ALTER TABLE users ADD COLUMN role TEXT DEFAULT 'editor'",
+    "ALTER TABLE bugs ADD COLUMN sprint_id INTEGER REFERENCES sprints(id) ON DELETE SET NULL",
+    "ALTER TABLE bugs ADD COLUMN points INTEGER NOT NULL DEFAULT 0",
   ];
   for (const sql of adds) { try { db.exec(sql); } catch {}
   }
@@ -204,6 +210,63 @@ r.post('/bugs/:id/relations', writeGuard, (req, res) => {
 r.delete('/bugs/:id/relations/:rid', writeGuard, (req, res) => {
   const d = db.prepare('DELETE FROM bug_relations WHERE id=? AND bug_id=?').run(Number(req.params.rid), Number(req.params.id));
   res.json({ ok: d.changes > 0 });
+});
+
+// ── Sprints (ciclo planejado → ativo → fechado; um sprint ativo por projeto) ──
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SPRINT_COLS = 'id, project_id, name, status, start_date, end_date';
+
+r.get('/projects/:id/sprints', (req, res) => {
+  if (!ownProject(Number(req.params.id), req.user.id)) { res.status(404).json({ error: 'Projeto não encontrado' }); return; }
+  const rows = db.prepare(`SELECT ${SPRINT_COLS} FROM sprints WHERE project_id=? ORDER BY CASE WHEN status='ativo' THEN 1 ELSE 0 END DESC, created_at ASC`).all(Number(req.params.id));
+  res.json(rows);
+});
+
+r.post('/projects/:id/sprints', writeGuard, (req, res) => {
+  const pid = Number(req.params.id);
+  if (!ownProject(pid, req.user.id)) { res.status(404).json({ error: 'Projeto não encontrado' }); return; }
+  const name = String((req.body || {}).name || '').trim().slice(0, 60);
+  if (!name) { res.status(400).json({ error: 'Informe o nome do sprint' }); return; }
+  const start = String((req.body || {}).start_date || '');
+  const end = String((req.body || {}).end_date || '');
+  if ((start && !DATE_RE.test(start)) || (end && !DATE_RE.test(end))) { res.status(400).json({ error: 'Datas no formato AAAA-MM-DD' }); return; }
+  if (start && end && end < start) { res.status(400).json({ error: 'Sprint deve terminar depois de começar' }); return; }
+  const ins = db.prepare('INSERT INTO sprints(project_id,name,start_date,end_date) VALUES(?,?,?,?)').run(pid, name, start, end);
+  notify('sprint.created', { sprint_id: Number(ins.lastInsertRowid), project_id: pid, name });
+  res.status(201).json(db.prepare(`SELECT ${SPRINT_COLS} FROM sprints WHERE id=?`).get(Number(ins.lastInsertRowid)));
+});
+
+r.patch('/sprints/:id', writeGuard, (req, res) => {
+  const sid = Number(req.params.id);
+  const s = db.prepare('SELECT * FROM sprints WHERE id=?').get(sid);
+  if (!s || !ownProject(s.project_id, req.user.id)) { res.status(404).json({ error: 'Sprint não encontrado' }); return; }
+  const b = req.body || {};
+  let name = s.name, start = s.start_date, end = s.end_date, status = s.status;
+  if (typeof b.name === 'string' && b.name.trim()) name = b.name.trim().slice(0, 60);
+  if (typeof b.start_date === 'string') start = DATE_RE.test(b.start_date) ? b.start_date : '';
+  if (typeof b.end_date === 'string') end = DATE_RE.test(b.end_date) ? b.end_date : '';
+  if (start && end && end < start) { res.status(400).json({ error: 'Sprint deve terminar depois de começar' }); return; }
+  if (b.status === 'ativo' && status !== 'ativo') {
+    if (status !== 'planejado') { res.status(400).json({ error: 'Só é possível ativar um sprint planejado' }); return; }
+    const other = db.prepare("SELECT id FROM sprints WHERE project_id=? AND status='ativo' AND id<>?").get(s.project_id, sid);
+    if (other) { res.status(409).json({ error: 'Já existe um sprint ativo neste projeto' }); return; }
+    status = 'ativo';
+  } else if (b.status === 'fechado' && status !== 'fechado') {
+    status = 'fechado';
+  }
+  db.prepare('UPDATE sprints SET name=?, start_date=?, end_date=?, status=? WHERE id=?').run(name, start, end, status, sid);
+  res.json(db.prepare(`SELECT ${SPRINT_COLS} FROM sprints WHERE id=?`).get(sid));
+});
+
+r.delete('/sprints/:id', writeGuard, (req, res) => {
+  const sid = Number(req.params.id);
+  const s = db.prepare('SELECT * FROM sprints WHERE id=?').get(sid);
+  if (!s || !ownProject(s.project_id, req.user.id)) { res.status(404).json({ error: 'Sprint não encontrado' }); return; }
+  // ejetar os bugs para o backlog (backlog = sprint_id IS NULL) antes de apagar a linha
+  db.prepare('UPDATE bugs SET sprint_id=NULL WHERE sprint_id=?').run(sid);
+  db.prepare('DELETE FROM sprints WHERE id=?').run(sid);
+  notify('sprint.deleted', { sprint_id: sid, project_id: s.project_id });
+  res.json({ ok: true });
 });
 
 // Webhook de entrada (CI abre o bug sozinho) — sem sessão; token via header x-bugtrack-token ou ?token=
