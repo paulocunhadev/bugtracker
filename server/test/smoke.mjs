@@ -204,6 +204,24 @@ try {
   check('PATCH pontos (200) e valor gravado', repP.status === 200 && (await repP.json()).points === 8);
   const phist = await (await fetch(`http://127.0.0.1:${PORT}/api/bugs/${mkB.id ?? 0}/history`, { headers: spAuth })).json();
   check('histórico registra mudança de points', Array.isArray(phist) && phist.some((h) => h.field === 'points' && h.new_value === '8'));
+
+  // ── burndown retroativo (Task 4; projeto próprio como no Task 3) ──
+  const pb = await fetch(`http://127.0.0.1:${PORT}/api/projects`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Burndown Test' }) });
+  const pB = pb.ok ? await pb.json() : {};
+  const sd = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pB.id ?? 0}/sprints`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Sprint B', start_date: '2026-11-01', end_date: '2026-11-30' }) })).json();
+  const bp = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pB.id ?? 0}/bugs`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'B5', points: 5 }) })).json();
+  await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bp.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ sprint_id: sd.id ?? 0 }) }); // atribuir ao sprint antes de fechar (o snippet do plano esqueceu isso)
+  await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bp.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ status: 'closed' }) });
+  const bdres = await fetch(`http://127.0.0.1:${PORT}/api/sprints/${sd.id ?? 0}/burndown`, { headers: spAuth });
+  const bd = bdres.ok ? await bdres.json() : {};
+  check('burndown forma', bdres.status === 200 && Array.isArray(bd.actual) && Array.isArray(bd.ideal) && bd.total === 5);
+  check('burndown ideal termina em 0 e começa >= actual[0]', Array.isArray(bd.ideal) && (bd.ideal.at(-1)?.remaining ?? -1) === 0 && (bd.ideal[0]?.remaining ?? Infinity) >= (bd.actual[0]?.remaining ?? Infinity));
+
+  // burndown de sprint sem bugs: total 0, curva plana
+  const sC = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pB.id ?? 0}/sprints`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Sprint C' }) })).json();
+  const bdCres = await fetch(`http://127.0.0.1:${PORT}/api/sprints/${sC.id ?? 0}/burndown`, { headers: spAuth });
+  const bdC = bdCres.ok ? await bdCres.json() : {};
+  check('burndown de sprint vazio não quebra (total 0)', Array.isArray(bdC.actual) && bdC.total === 0);
 } catch (err) {
   console.error('Erro inesperado:', err.message);
   failed++;

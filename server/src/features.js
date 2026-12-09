@@ -270,6 +270,59 @@ r.delete('/sprints/:id', writeGuard, (req, res) => {
   res.json({ ok: true });
 });
 
+// ── Burndown retroativo (ideal em linha reta vs. curva real via histórico de status) ──
+r.get('/sprints/:id/burndown', (req, res) => {
+  const sid = Number(req.params.id);
+  const s = db.prepare('SELECT * FROM sprints WHERE id=?').get(sid);
+  if (!s || !ownProject(s.project_id, req.user.id)) { res.status(404).json({ error: 'Sprint não encontrado' }); return; }
+
+  // total = soma das estimativas atuais de TODOS os bugs do sprint (limitação aceita no spec)
+  const bugs = db.prepare('SELECT id, points FROM bugs WHERE sprint_id=?').all(sid);
+  const total = bugs.reduce((n, b) => n + (Number(b.points) || 0), 0);
+
+  // dias: start_date até min(end_date, hoje); sem datas => um dia só; end < start => um dia só
+  const iso = (dt) => String(dt).slice(0, 10);
+  const today = new Date().toISOString().slice(0, 10);
+  const start = DATE_RE.test(String(s.start_date || '')) ? s.start_date : today;
+  let end = DATE_RE.test(String(s.end_date || '')) ? s.end_date : today;
+  if (end > today) end = today; // horizonte nunca passa de hoje
+
+  const days = [];
+  {
+    let d = new Date(start + 'T00:00:00Z');
+    const last = new Date(end + 'T00:00:00Z');
+    while (d <= last && days.length < 400) { days.push(d.toISOString().slice(0, 10)); d.setUTCDate(d.getUTCDate() + 1); }
+    if (!days.length) days.push(start); // end < start
+  }
+
+  // data de fechamento por bug: última transição status->closed no histórico;
+  // fallback updated_at quando não há linha mas o bug já está fechado.
+  const rows = db.prepare(`
+    SELECT b.id, b.status, b.updated_at AS bug_updated, MAX(h.created_at) AS closed_at
+    FROM bugs b LEFT JOIN bug_history h
+      ON h.bug_id = b.id AND h.field='status' AND h.new_value='closed'
+    WHERE b.sprint_id=? GROUP BY b.id
+  `).all(sid);
+
+  const closedByDay = {};
+  let run = 0; // fechados antes do primeiro dia já contam como concluídos
+  for (const b of rows) {
+    let ca = b.closed_at ? iso(b.closed_at) : null;
+    if (!ca && b.status === 'closed') ca = iso(b.bug_updated);
+    const pts = Number(b.points) || 0;
+    if (ca) {
+      if (ca < days[0]) run += pts;
+      else closedByDay[ca] = (closedByDay[ca] || 0) + pts;
+    }
+  }
+
+  const ideal = days.map((date, i) => ({ date, remaining: Math.max(0, Math.round(total * (1 - i / Math.max(1, days.length - 1)))) }));
+  const actual = [];
+  for (const date of days) { run += closedByDay[date] || 0; actual.push({ date, remaining: Math.max(0, total - run) }); }
+
+  res.json({ total, ideal, actual });
+});
+
 // Webhook de entrada (CI abre o bug sozinho) — sem sessão; token via header x-bugtrack-token ou ?token=
 const ci = express.Router();
 ci.post('/webhooks/ci', (req, res) => {
