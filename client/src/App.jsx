@@ -743,6 +743,8 @@ function Shell({ user }) {
 
   return (
     <div className="shell">
+      <input id="bugdrawer" type="checkbox" className="drawer-state" aria-label="Abrir ou fechar o menu de projetos" />
+      <label htmlFor="bugdrawer" className="drawer-toggle" title="Projetos"></label>
       <aside className="sidebar">
         <div className="side-header">
           <span className="logo-dot" />
