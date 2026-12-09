@@ -81,7 +81,7 @@ function auth(req, res, next) {
 
   // O token só vale se o usuário ainda existir no banco — contas excluídas ou
   // bancos recriados revogam sessões antigas (evita inserts com user_id fantasma).
-  const row = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(Number(payload.id));
+  const row = db.prepare('SELECT id, name, email FROM users, role WHERE id = ?').get(Number(payload.id));
   if (!row) return res.status(401).json({ error: 'Sessao invalida' });
 
   req.user = row;
@@ -103,7 +103,7 @@ app.post('/api/auth/register', (req, res) => {
   } catch {
     return res.status(409).json({ error: 'E-mail ja cadastrado' });
   }
-  const user = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(id);
+  const user = db.prepare('SELECT id, name, email FROM users, role WHERE id = ?').get(id);
   res.status(201).json({ token: signToken(user), user });
 });
 
@@ -119,7 +119,7 @@ app.post('/api/auth/login', (req, res) => {
 });
 
 app.get('/api/auth/me', auth, (req, res) => {
-  const user = db.prepare('SELECT id, name, email FROM users WHERE id = ?').get(req.user.id);
+  const user = db.prepare('SELECT id, name, email FROM users, role WHERE id = ?').get(req.user.id);
   res.json(user);
 });
 

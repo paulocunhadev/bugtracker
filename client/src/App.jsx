@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import Dashboard from './components/Dashboard.jsx';
+import SearchBox from './components/SearchBox.jsx';
+import { md } from './md.js';
 import api, { apiFormData, clearToken, getToken, imgSrc, setToken } from './api.js';
 
 const STATUS = [
@@ -156,6 +159,13 @@ function BugForm({ editing, onClose }) {
   const [assignee, setAssignee] = useState(editing ? (editing.assignee || '') : '');
   const [selectedLabels, setSelectedLabels] = useState(() => (editing?.labels ?? []).slice(0, 12));
   const [labelInput, setLabelInput] = useState('');
+  const [dueDate, setDueDate] = useState(editing ? (editing.due_date || '') : '');
+  const [envOs, setEnvOs] = useState(editing ? (editing.environment_os || '') : '');
+  const [envBr, setEnvBr] = useState(editing ? (editing.environment_browser || '') : '');
+  const [envV, setEnvV] = useState(editing ? (editing.environment_version || '') : '');
+  const [rels, setRels] = useState([]);
+  const [relTarget, setRelTarget] = useState('');
+  const [relKind, setRelKind] = useState('blocked');
 
   const [comments, setComments] = useState([]);
   const [history, setHistory] = useState([]);
@@ -169,12 +179,14 @@ function BugForm({ editing, onClose }) {
 
   async function loadAll() {
     try {
-      const [c, h, f] = await Promise.all([
+      const [c, h, f, r] = await Promise.all([
         api(`/bugs/${editing.id}/comments`),
         api(`/bugs/${editing.id}/history`),
         api(`/bugs/${editing.id}/files`),
+        api(`/bugs/${editing.id}/relations`),
       ]);
       setComments(c);
+      setRels(Array.isArray(r) ? r : []);
       setHistory(h);
       setFiles(f);
     } catch (err) {
@@ -184,7 +196,7 @@ function BugForm({ editing, onClose }) {
 
   async function submit(e) {
     e.preventDefault();
-    const body = { title, description, severity, status, assignee: assignee.trim(), labels: selectedLabels };
+    const body = { title, description, severity, status, assignee: assignee.trim(), labels: selectedLabels, due_date: dueDate || '', environment_os: envOs.trim(), environment_browser: envBr.trim(), environment_version: envV.trim() };
     try {
       if (isEdit) await api(`/bugs/${editing.id}`, { method: 'PATCH', body });
       else await api(`/projects/${editing.projectId}/bugs`, { method: 'POST', body });
@@ -212,6 +224,21 @@ function BugForm({ editing, onClose }) {
     apiFormData(`/bugs/${editing.id}/screenshots`, (() => { const fd = new FormData(); fd.append('image', file); return fd; })())
       .then(loadAll)
       .catch((err) => alert(err.message));
+  }
+
+  async function linkRel() {
+    const target = Number(relTarget.trim());
+    if (!target || !isEdit) return;
+    try {
+      await api(`/bugs/${editing.id}/relations`, { method: 'POST', body: { target_bug_id: target, kind: relKind } });
+      setRelTarget('');
+      loadAll();
+    } catch (err) { alert(err.message); }
+  }
+
+  function unlinkRel(id) {
+    if (!window.confirm('Desvincular esta relacao?')) return;
+    api(`/bugs/${editing.id}/relations/${id}`, { method: 'DELETE' }).then(loadAll).catch((err) => alert(err.message));
   }
 
   function addLabel() {
@@ -252,6 +279,26 @@ function BugForm({ editing, onClose }) {
             Responsável (opcional)
             <input value={assignee} onChange={(e) => setAssignee(e.target.value)} placeholder="Quem vai cuidar deste bug" />
           </label>
+          <div className="row">
+            <label>
+              📅 Prazo (opcional)
+              <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+            </label>
+            <label>
+              🖥️ Sistema operacional
+              <input value={envOs} onChange={(e) => setEnvOs(e.target.value)} placeholder="Windows 11, Ubuntu 24.04…" />
+            </label>
+          </div>
+          <div className="row">
+            <label>
+              🌐 Navegador / app
+              <input value={envBr} onChange={(e) => setEnvBr(e.target.value)} placeholder="Chrome 126…" />
+            </label>
+            <label>
+              Versão (opcional)
+              <input value={envV} onChange={(e) => setEnvV(e.target.value)} placeholder="v2.1.0 / build 347" />
+            </label>
+          </div>
           <div className="labels-field">
             <div className="chips">
               {selectedLabels.map((l) => (
@@ -281,12 +328,31 @@ function BugForm({ editing, onClose }) {
               ) : comments.map((c) => (
                 <div key={c.id} className="comment">
                   <div className="comment-head"><strong>{c.user_name}</strong><span>{c.created_at}</span></div>
-                  <p>{c.text}</p>
+                  <p className="comment-text" dangerouslySetInnerHTML={{ __html: md(c.text) }} />
                 </div>
               ))}
               <div className="add-comment">
-                <textarea rows={2} placeholder="Escreva um comentário…" value={newComment} onChange={(e) => setNewComment(e.target.value)} />
+                <textarea rows={2} placeholder="Escreva um comentário… — **negrito**, *itálico*, `código`, [link](url), @usuário" value={newComment} onChange={(e) => setNewComment(e.target.value)} />
                 <button type="button" className="btn btn-outline" onClick={addComment} disabled={!newComment.trim()}>Comentar</button>
+              </div>
+
+              <h3 className="section-title">🔗 Relações</h3>
+              {rels.length === 0 ? (
+                <p className="hint">Sem relações — vincule bugs bloqueados, duplicados ou o bug pai.</p>
+              ) : rels.map((r) => (
+                <div key={r.id} className="rel-row">
+                  <span><em>{r.kind === 'blocked' ? 'Bloqueado por' : r.kind === 'duplicate' ? 'Duplicata de' : 'Filho de'}</em> #{r.target_id}{r.target_title ? ` — ${truncate(r.target_title, 42)}` : ''} </span>
+                  <button type="button" title="Desvincular" onClick={() => unlinkRel(r.id)}>×</button>
+                </div>
+              ))}
+              <div className="rel-form">
+                <input placeholder="ID do bug alvo (ex.: 12)" value={relTarget} onChange={(e) => setRelTarget(e.target.value)} />
+                <select value={relKind} onChange={(e) => setRelKind(e.target.value)}>
+                  <option value="blocked">Bloqueado por</option>
+                  <option value="duplicate">Duplicata de</option>
+                  <option value="parent">Bug pai</option>
+                </select>
+                <button type="button" className="btn btn-outline" onClick={linkRel} disabled={!relTarget.trim()}>Vincular</button>
               </div>
 
               <h3 className="section-title">🕘 Histórico</h3>
@@ -342,7 +408,8 @@ function BugForm({ editing, onClose }) {
 }
 
 // ---------- Kanban ----------
-function ProjectView({ project }) {
+function ProjectView({ project, role }) {
+  const isViewer = role === 'viewer';
   const [bugs, setBugs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [q, setQ] = useState('');
@@ -353,6 +420,8 @@ function ProjectView({ project }) {
   const [labelFilter, setLabelFilter] = useState('');
   const [editing, setEditing] = useState(null); // null | bug
   const [dragOver, setDragOver] = useState(null); // status da coluna sob o mouse durante o drag
+  const [views, setViews] = useState([]);
+  const [viewId, setViewId] = useState('');
 
   function load() {
     setLoading(true);
@@ -368,9 +437,22 @@ function ProjectView({ project }) {
       .finally(() => setLoading(false));
     // labels usadas no projeto (para o select de filtro)
     api(`/projects/${project.id}/labels`).then(setProjectLabels).catch(() => setProjectLabels([]));
+    api(`/projects/${project.id}/views`).then(setViews).catch(() => setViews([]));
   }
 
   useEffect(load, [project.id, q, statusFilter, severityFilter, assigneeFilter, labelFilter]);
+
+  // Atalhos: n = novo bug (fora do painel), / = foca a busca. Ignora quando digitando.
+  useEffect(() => {
+    function onKey(ev) {
+      const tag = ev.target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (ev.key === 'n' && !editing && !isViewer) setEditing({ projectId: project.id, id: null });
+      if (ev.key === '/') document.querySelector('.toolbar .search')?.focus();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [editing, isViewer]);
 
   function onDrop(ev, newStatus) {
     ev.preventDefault();
@@ -381,6 +463,67 @@ function ProjectView({ project }) {
     // movimento otimista: o card salta de coluna na hora; se der erro, recarrega
     setBugs((prev) => prev.map((b) => (b.id === id ? { ...b, status: newStatus } : b)));
     api(`/bugs/${bug.id}`, { method: 'PATCH', body: { status: newStatus } }).catch(() => load());
+  }
+
+  function applyView(v) {
+    const f = v.filters || {};
+    setQ(f.q || '');
+    setStatusFilter(f.status || '');
+    setSeverityFilter(f.severity || '');
+    setAssigneeFilter(f.assignee || '');
+    setLabelFilter(f.label || '');
+  }
+
+  async function saveView() {
+    const name = window.prompt('Nome da view:', 'Minha view');
+    if (!name) return;
+    try {
+      await api(`/projects/${project.id}/views`, { method: 'POST', body: { name, filters: { q, statusFilter, severityFilter, assigneeFilter, labelFilter } } });
+      api(`/projects/${project.id}/views`).then(setViews).catch(() => {});
+    } catch (err) { alert(err.message); }
+  }
+
+  // Importa bugs de CSV ou JSON (cabecalhos pt/en; severidade/status invalidos sao pulados pelo servidor).
+  function importFile(ev) {
+    const input = ev.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    input.value = '';
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        let items = [];
+        const txt = String(reader.result);
+        if (file.name.toLowerCase().endsWith('.json')) {
+          items = JSON.parse(txt);
+        } else {
+            const rows = txt.split('\n').filter((l) => l.trim());
+          if (rows.length < 2) throw new Error('CSV sem dados');
+          const cell = (s) => s.replace(/""/g, '"').trim();
+          const header = rows[0].split(',').map(cell);
+          const norm = header.map((h) => h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+          items = rows.slice(1).map((line) => {
+            const vals = line.split(',').map(cell);
+            const obj = {};
+            for (let i = 0; i < norm.length && i < vals.length; i++) obj[norm[i]] = vals[i];
+            return obj;
+          });
+        }
+        if (!Array.isArray(items) || !items.length) throw new Error('arquivo sem itens');
+        const mapItem = (o) => ({
+          title: String(o.title ?? o.titulo ?? '').trim(),
+          description: String(o.description ?? o.descricao ?? ''),
+          severity: String(o.severity ?? o.severidade ?? 'medium'),
+          status: String(o.status ?? 'open'),
+          assignee: String(o.assignee ?? o.responsavel ?? ''),
+          due_date: String(o.due_date ?? o.prazo ?? ''),
+        });
+        api(`/projects/${project.id}/import`, { method: 'POST', body: { items: items.slice(0, 500).map(mapItem) } })
+          .then((r) => { load(); alert(`Importados ${r.created} bugs (${r.skipped?.length ?? 0} pulados)`); })
+          .catch((err) => alert(err.message));
+      } catch (err) { alert('Falha ao ler o arquivo: ' + err.message); }
+    };
+    reader.readAsText(file, 'UTF-8');
   }
 
   // Exporta a lista atual (com os filtros ativos) em CSV ou JSON, client-side.
@@ -444,7 +587,13 @@ function ProjectView({ project }) {
         </select>
         <button type="button" className="btn btn-outline sel" onClick={() => exportBugs('csv')} title="Baixar CSV da lista filtrada">⬇ CSV</button>
         <button type="button" className="btn btn-outline sel" onClick={() => exportBugs('json')} title="Baixar JSON da lista filtrada">⬇ JSON</button>
-        <button type="button" className="btn btn-primary" onClick={() => setEditing({ projectId: project.id, id: null })}>+ Novo bug</button>
+        <select className="sel" value={viewId} onChange={(e) => { setViewId(e.target.value); const v = views.find((x) => String(x.id) === e.target.value); if (v) applyView(v); }} title="Views salvas deste projeto">
+          <option value="">👁 Views</option>
+          {views.map((v) => <option key={v.id} value={String(v.id)}>{v.name}</option>)}
+        </select>
+        <button type="button" className="btn btn-outline sel" onClick={saveView} title="Salvar filtros atuais como view">💾 View</button>
+        <label className="btn btn-outline sel" title="Importar bugs de CSV ou JSON">⬆ Importar<input type="file" accept=".csv,.json" onChange={importFile} hidden /></label>
+        {!isViewer && <button type="button" className="btn btn-primary" onClick={() => setEditing({ projectId: project.id, id: null })}>+ Novo bug</button>}
       </div>
 
       {loading ? (
@@ -489,8 +638,11 @@ function ProjectView({ project }) {
                     </div>
                     <strong>{b.title}</strong>
                     {b.description && <p className="kdesc">{truncate(b.description, 120)}</p>}
-                    {b.assignee && (
-                      <div className="kmeta muted"><span title="responsável">👤 {b.assignee}</span></div>
+                    {b.due_date && ["open", "in_progress"].includes(b.status) ? (
+                      <span className={'due' + ((b.due_date < new Date().toISOString().slice(0, 10)) ? ' due-overdue' : '' )}>📅 {b.due_date}</span>
+                    ) : null}
+                    {(b.assignee || b.environment_os || b.environment_browser) && (
+                      <div className="kmeta muted"><span title="responsável">👤 {b.assignee}</span>{(b.environment_os || b.environment_browser) && <span title="ambiente">🖥️ {[b.environment_os, b.environment_browser].filter(Boolean).join(' · ')}</span>}</div>
                     )}
                     {(b.labels?.length ?? 0) > 0 && (
                       <div className="chip-row">
@@ -548,6 +700,7 @@ function Shell({ user }) {
   const [newOpen, setNewOpen] = useState(false);
   const [error, setError] = useState('');
   const [dark, setDark] = useState(() => document.body.classList.contains('dark'));
+  const [dash, setDash] = useState(false);
 
   useEffect(() => {
     document.body.classList.toggle('dark', dark);
@@ -601,10 +754,13 @@ function Shell({ user }) {
 
         {error && <p className="error side-error">{error}</p>}
 
+        <SearchBox onOpen={(bug) => { setSelectedId(bug.project_id); setDash(false); }} />
+        <button type="button" className={'panel-btn' + (dash ? ' panel-active' : '')} onClick={() => { setSelectedId(null); setDash((d) => !d); }}>📊 Painel geral</button>
+
         <ul className="proj-list">
           {projects.map((p) => (
             <li key={p.id}>
-              <button type="button" className={selectedId === p.id ? 'proj active' : 'proj'} onClick={() => setSelectedId(p.id)}>
+              <button type="button" className={selectedId === p.id ? 'proj active' : 'proj'} onClick={() => { setSelectedId(p.id); setDash(false); }}>
                 <span className="pdot" style={{ background: p.color }} />
                 <span className="pname">{p.name}</span>
                 <span className="count">{p.bug_count ?? 0}</span>
@@ -620,7 +776,7 @@ function Shell({ user }) {
       </aside>
 
       <main className="main">
-        {selected ? <ProjectView project={selected} /> : (
+        {dash ? <Dashboard onOpenProject={(pid) => { setDash(false); setSelectedId(pid); }} /> : selected ? <ProjectView project={selected} role={user.role} /> : (
           <div className="empty">
             <div className="empty-emoji">🪲</div>
             <p>{projects.length === 0 ? 'Nenhum projeto ainda — crie um na barra lateral.' : 'Escolha um projeto para ver seus bugs.'}</p>
