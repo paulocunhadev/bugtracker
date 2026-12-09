@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import Dashboard from './components/Dashboard.jsx';
 import SearchBox from './components/SearchBox.jsx';
+import SprintManage from './components/SprintManage.jsx';
+import Modal from './components/Modal.jsx';
 import { md } from './md.js';
 import api, { apiFormData, clearToken, getToken, imgSrc, setToken } from './api.js';
 
@@ -95,16 +97,7 @@ function Login({ onAuth }) {
   );
 }
 
-function Modal({ title, onClose, children }) {
-  return (
-    <div className="modal-back" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal">
-        <h2>{title}</h2>
-        {children}
-      </div>
-    </div>
-  );
-}
+// Modal vive em components/Modal.jsx — ver import acima.
 
 function NewProjectModal({ onClose, onSaved }) {
   const [name, setName] = useState('');
@@ -593,14 +586,14 @@ function ProjectView({ project, role }) {
         {project.description && <p className="p-desc">{project.description}</p>}
       </div>
 
-      {activeSprint && (
-        <div className="sprint-bar">
+      <div className="sprint-bar">
+        {activeSprint ? (<>
           <span className="sprint-label">SPRINT ATUAL</span>
           <strong>{activeSprint.name}</strong>
           {activeSprint.end_date && <span className="sprint-dates">termina {activeSprint.end_date.slice(5).split('-').reverse().join('/')}</span>}
-          <button type="button" className="btn btn-outline sel" style={{ marginLeft: 'auto' }} onClick={() => setManageSprints(true)}>Gestão de sprints</button>
-        </div>
-      )}
+        </>) : null}
+        <button type="button" className="btn btn-outline sel" style={{ marginLeft: 'auto' }} onClick={() => setManageSprints(true)}>Gestão de sprints</button>
+      </div>
 
       {sprints.length > 0 && (
         <div className="board-tabs" role="tablist">
@@ -712,6 +705,15 @@ function ProjectView({ project, role }) {
           editing={editing.id != null ? editing : { ...editing, projectId: project.id }}
           onClose={() => setEditing(null)}
           sprints={sprints}
+        />
+      )}
+
+      {manageSprints && (
+        <SprintManage
+          project={project}
+          onClose={() => setManageSprints(false)}
+          onReload={load}
+          isViewer={isViewer}
         />
       )}
     </>

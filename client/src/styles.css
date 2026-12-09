@@ -157,4 +157,24 @@ body:has(.drawer-state:checked)::after{content:"";position:fixed;inset:0;backgro
 .board-tab:hover{color:var(--text)}
 .board-tab.active{color:var(--primary)}
 .pts-chip{display:inline-flex;align-items:center;padding:1px 7px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface-2);font-family:var(--font-mono);font-size:.62rem;font-weight:600;color:var(--muted);margin-left:auto}
+/* Gestão de sprints (modal) */
+.sp-list{list-style:none;margin:0 0 16px;padding:0;display:flex;flex-direction:column;gap:8px}
+.sp-row{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface-2);cursor:pointer;flex-wrap:wrap}
+.sp-row:hover{border-color:color-mix(in srgb,var(--primary) 35%,var(--line))}
+.sp-row.sel{border-color:var(--primary)}
+.sp-row strong{font-family:var(--font-display);font-weight:600;font-size:.9rem;min-width:0}
+.sp-status{font-family:var(--font-mono);font-size:.62rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);border:1px solid var(--line);padding:2px 7px;border-radius:var(--radius);flex-shrink:0}
+.sp-status.at{color:var(--primary);border-color:color-mix(in srgb,var(--primary) 40%,var(--line));background:var(--primary-soft)}
+.sp-status.fe{color:var(--muted);opacity:.7;text-decoration:line-through}
+.sp-dates{font-family:var(--font-mono);font-size:.7rem;color:var(--muted);margin-left:auto}
+.sp-actions{display:flex;gap:6px;width:100%}
+.sp-actions button{background:none;border:1px solid var(--line);border-radius:var(--radius);padding:4px 9px;font-family:var(--font-mono);font-size:.68rem;font-weight:600;color:var(--text);cursor:pointer;text-transform:uppercase;letter-spacing:.05em}
+.sp-actions button:hover{background:var(--surface)}
+.sp-actions button.danger{color:var(--danger)}
+.sp-form .row{grid-template-columns:2fr 1fr 1fr;margin-bottom:12px}
+.sp-form{border-top:1px solid var(--line);padding-top:14px}
+.sp-form .btn{margin-left:auto;display:block}
+.sp-burndown{border-top:1px solid var(--line);padding-top:12px;margin-top:6px}
+.burndown{display:block;width:100%;height:auto;max-width:340px}
+@media(max-width:900px){.sp-form .row{grid-template-columns:1fr}}
 .sev-dot-mini{width:10px;height:10px;border-radius:0;flex-shrink:0}
