@@ -98,6 +98,7 @@ O `index.js` detecta se `client/dist` existe e passa a servir o app React junto 
 - Upload de **capturas de tela** no modal do bug; imagens só são servidas com token JWT.
 - Botões **⬇ CSV / ⬇ JSON** para exportar a lista atual (respeitando os filtros ativos).
 - **Tema escuro**: botão 🌙/☀️ na barra lateral, preferência salva em `localStorage`.
+- **Labels/tags**: etiquetas por bug (chips no formulário, Enter adiciona); filtros de label e responsável na toolbar; coluna "Labels" na exportação CSV/JSON; mudanças de labels entram no histórico do bug.
 - Modais para criar/editar bug e para novo projeto.
 
 ## Testes

@@ -74,6 +74,19 @@ db.exec(`
     created_at TEXT DEFAULT (datetime('now'))
   );
 
+  CREATE TABLE IF NOT EXISTS labels (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    created_at TEXT DEFAULT (datetime('now'))
+  );
+
+  CREATE TABLE IF NOT EXISTS bug_labels (
+    bug_id INTEGER NOT NULL REFERENCES bugs(id) ON DELETE CASCADE,
+    label_id INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+    PRIMARY KEY (bug_id, label_id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_labels_bug ON bug_labels(bug_id);
   CREATE INDEX IF NOT EXISTS idx_bugs_project ON bugs(project_id);
   CREATE INDEX IF NOT EXISTS idx_comments_bug ON bug_comments(bug_id);
   CREATE INDEX IF NOT EXISTS idx_history_bug ON bug_history(bug_id);

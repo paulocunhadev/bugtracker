@@ -159,36 +159,97 @@ app.delete('/api/projects/:id', auth, (req, res) => {
 });
 
 // ---------- bugs ----------
+// Normaliza a lista de labels do corpo (null = campo não enviado; máx. 12, cada uma <= 40 chars)
+function parseLabels(raw) {
+  if (!Array.isArray(raw)) return null;
+  const out = [];
+  for (const l of raw) {
+    const name = String(l ?? '').trim().toLowerCase().slice(0, 40);
+    if (name && !out.includes(name)) out.push(name);
+  }
+  return out.slice(0, 12);
+}
+
+// Substitui o conjunto de labels do bug e devolve os nomes anteriores (p/ histórico)
+function setBugLabels(bugId, names) {
+  const oldNames = db.prepare('SELECT json_group_array(l.name) AS names FROM bug_labels bl JOIN labels l ON l.id = bl.label_id WHERE bl.bug_id = ?').get(bugId)?.names ?? '[]';
+  db.prepare('DELETE FROM bug_labels WHERE bug_id = ?').run(bugId);
+  const insLabel = db.prepare('INSERT INTO labels (name) VALUES (?)');
+  const selLabel = db.prepare('SELECT id FROM labels WHERE name = ?');
+  const link = db.prepare('INSERT OR IGNORE INTO bug_labels (bug_id, label_id) VALUES (?, ?)');
+  for (const name of names) {
+    let row = selLabel.get(name);
+    if (!row) { insLabel.run(name); row = selLabel.get(name); }
+    link.run(bugId, row.id);
+  }
+  return oldNames;
+}
+
+// Nomes das labels de um bug (para incluir nas respostas POST/PATCH)
+function labelsOf(bugId) {
+  const row = db.prepare('SELECT json_group_array(l.name) AS names FROM bug_labels bl JOIN labels l ON l.id = bl.label_id WHERE bl.bug_id = ?').get(bugId);
+  return JSON.parse(row?.names ?? '[]');
+}
+
 app.get('/api/projects/:id/bugs', auth, (req, res) => {
   const projectId = Number(req.params.id);
   if (!ownProject(res, projectId, req.user.id)) return null;
 
-  const { status, severity, q } = req.query;
+  const { status, severity, q, assignee, labels } = req.query;
   const where = ['project_id = ?'];
   const params = [projectId];
   if (status && STATUSES.includes(status)) { where.push('status = ?'); params.push(status); }
   if (severity && SEVERITIES.includes(severity)) { where.push('severity = ?'); params.push(severity); }
   if (q) { where.push('(title LIKE ? OR description LIKE ?)'); params.push(`%${q}%`, `%${q}%`); }
+  if (assignee) { where.push("LOWER(assignee) LIKE LOWER(?)"); params.push(`%${String(assignee).trim()}%`); }
 
   const sql = `
     SELECT b.*, b.updated_at AS bug_updated,
       (SELECT COUNT(*) FROM bug_comments c WHERE c.bug_id = b.id) AS comment_count,
-      (SELECT COUNT(*) FROM bug_files f WHERE f.bug_id = b.id) AS file_count
+      (SELECT COUNT(*) FROM bug_files f WHERE f.bug_id = b.id) AS file_count,
+      (SELECT json_group_array(l.name)
+         FROM bug_labels bl JOIN labels l ON l.id = bl.label_id
+         WHERE bl.bug_id = b.id) AS labels_json
     FROM bugs b WHERE ${where.join(' AND ')} ORDER BY b.updated_at DESC
   `;
-  res.json(db.prepare(sql).all(...params));
+  let rows = db.prepare(sql).all(...params);
+
+  // filtro por labels (separadas por vírgula): só bugs que têm pelo menos uma delas
+  if (labels) {
+    const wanted = String(labels).split(',').map((s) => s.trim().toLowerCase()).filter(Boolean).slice(0, 12);
+    if (wanted.length) {
+      rows = rows.filter((b) => JSON.parse(b.labels_json ?? '[]').some((name) => wanted.includes(name)));
+    }
+  }
+
+  res.json(rows.map(({ labels_json, ...b }) => ({ ...b, labels: JSON.parse(labels_json ?? '[]') })));
+});
+
+app.get('/api/projects/:id/labels', auth, (req, res) => {
+  const projectId = Number(req.params.id);
+  if (!ownProject(res, projectId, req.user.id)) return null;
+  // labels já usadas no projeto + quantos bugs carregam cada uma (toolbar de filtro)
+  const rows = db.prepare(`
+    SELECT l.name, COUNT(bl.bug_id) AS count FROM labels l
+    JOIN bug_labels bl ON bl.label_id = l.id
+    JOIN bugs b ON b.id = bl.bug_id AND b.project_id = ?
+    GROUP BY l.name ORDER BY l.name
+  `).all(projectId);
+  res.json(rows);
 });
 
 app.post('/api/projects/:id/bugs', auth, (req, res) => {
   const projectId = Number(req.params.id);
   if (!ownProject(res, projectId, req.user.id)) return null;
-  const { title, description = '', severity = 'medium', status = 'open', assignee = '' } = req.body || {};
+  const { title, description = '', severity = 'medium', status = 'open', assignee = '', labels } = req.body || {};
   if (!title || !String(title).trim()) return res.status(400).json({ error: 'Informe o titulo do bug' });
   if (!SEVERITIES.includes(severity)) return res.status(400).json({ error: 'Severidade invalida' });
   if (!STATUSES.includes(status)) return res.status(400).json({ error: 'Status invalido' });
   const id = Number(db.prepare('INSERT INTO bugs (project_id, title, description, severity, status, assignee) VALUES (?, ?, ?, ?, ?, ?)')
     .run(projectId, String(title).trim(), description, severity, status, String(assignee).trim()).lastInsertRowid);
-  res.status(201).json(db.prepare('SELECT * FROM bugs WHERE id = ?').get(id));
+  const parsedLabels = parseLabels(labels);
+  if (parsedLabels) setBugLabels(id, parsedLabels);
+  res.status(201).json({ ...db.prepare('SELECT * FROM bugs WHERE id = ?').get(id), labels: labelsOf(id) });
 });
 
 function ownBug(res, bugId, userId) {
@@ -203,7 +264,7 @@ app.patch('/api/bugs/:id', auth, (req, res) => {
   const before = db.prepare('SELECT b.* FROM bugs b JOIN projects p ON p.id = b.project_id WHERE b.id = ? AND p.user_id = ?')
     .get(id, req.user.id);
   if (!before) return res.status(404).json({ error: 'Bug nao encontrado' });
-  const { title, description, severity, status, assignee } = req.body || {};
+  const { title, description, severity, status, assignee, labels } = req.body || {};
   if (severity && !SEVERITIES.includes(severity)) return res.status(400).json({ error: 'Severidade invalida' });
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: 'Status invalido' });
   db.prepare(`
@@ -213,6 +274,13 @@ app.patch('/api/bugs/:id', auth, (req, res) => {
     WHERE id = ?
   `).run(title ?? null, description ?? null, severity ?? null, status ?? null, assignee ?? null, id);
 
+  const parsedLabels = parseLabels(labels);
+  if (parsedLabels) {
+    const oldLabelNames = setBugLabels(id, parsedLabels);
+    db.prepare('INSERT INTO bug_history (bug_id, user_id, field, old_value, new_value) VALUES (?, ?, ?, ?, ?)')
+      .run(id, req.user.id, 'labels', oldLabelNames, JSON.stringify(parsedLabels));
+  }
+
   // registra no historico cada campo que mudou de fato
   const insHist = db.prepare('INSERT INTO bug_history (bug_id, user_id, field, old_value, new_value) VALUES (?, ?, ?, ?, ?)');
   for (const [field, nv] of Object.entries({ title, description, severity, status, assignee })) {
@@ -221,7 +289,7 @@ app.patch('/api/bugs/:id', auth, (req, res) => {
     }
   }
 
-  res.json(db.prepare('SELECT * FROM bugs WHERE id = ?').get(id));
+  res.json({ ...db.prepare('SELECT * FROM bugs WHERE id = ?').get(id), labels: labelsOf(id) });
 });
 
 app.delete('/api/bugs/:id', auth, (req, res) => {

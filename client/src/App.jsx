@@ -17,7 +17,7 @@ const PALETTE = ['#6366f1', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#ec4899
 
 const STATUS_LABEL = Object.fromEntries(STATUS.map((s) => [s.key, s.label]));
 const SEV_COLOR = Object.fromEntries(SEV.map((s) => [s.key, s.color]));
-const FIELD_LABEL = { title: 'Título', description: 'Descrição', severity: 'Severidade', status: 'Status', assignee: 'Responsável' };
+const FIELD_LABEL = { title: 'Título', description: 'Descrição', severity: 'Severidade', status: 'Status', assignee: 'Responsável', labels: 'Labels' };
 
 const truncate = (s, n) => (s && s.length > n ? s.slice(0, n) + '…' : s);
 
@@ -154,6 +154,8 @@ function BugForm({ editing, onClose }) {
   const [severity, setSeverity] = useState(editing ? (editing.severity || 'medium') : 'medium');
   const [status, setStatus] = useState(editing ? (editing.status || 'open') : 'open');
   const [assignee, setAssignee] = useState(editing ? (editing.assignee || '') : '');
+  const [selectedLabels, setSelectedLabels] = useState(() => (editing?.labels ?? []).slice(0, 12));
+  const [labelInput, setLabelInput] = useState('');
 
   const [comments, setComments] = useState([]);
   const [history, setHistory] = useState([]);
@@ -182,7 +184,7 @@ function BugForm({ editing, onClose }) {
 
   async function submit(e) {
     e.preventDefault();
-    const body = { title, description, severity, status, assignee: assignee.trim() };
+    const body = { title, description, severity, status, assignee: assignee.trim(), labels: selectedLabels };
     try {
       if (isEdit) await api(`/bugs/${editing.id}`, { method: 'PATCH', body });
       else await api(`/projects/${editing.projectId}/bugs`, { method: 'POST', body });
@@ -210,6 +212,13 @@ function BugForm({ editing, onClose }) {
     apiFormData(`/bugs/${editing.id}/screenshots`, (() => { const fd = new FormData(); fd.append('image', file); return fd; })())
       .then(loadAll)
       .catch((err) => alert(err.message));
+  }
+
+  function addLabel() {
+    const name = labelInput.trim().toLowerCase().slice(0, 40);
+    if (!name || selectedLabels.includes(name) || selectedLabels.length >= 12) return;
+    setSelectedLabels((prev) => [...prev, name]);
+    setLabelInput('');
   }
 
   function removeFile(id) {
@@ -243,6 +252,22 @@ function BugForm({ editing, onClose }) {
             Responsável (opcional)
             <input value={assignee} onChange={(e) => setAssignee(e.target.value)} placeholder="Quem vai cuidar deste bug" />
           </label>
+          <div className="labels-field">
+            <div className="chips">
+              {selectedLabels.map((l) => (
+                <span key={l} className="chip">
+                  {l}
+                  <button type="button" title="Remover label" onClick={() => setSelectedLabels((prev) => prev.filter((x) => x !== l))}>×</button>
+                </span>
+              ))}
+            </div>
+            <input
+              value={labelInput}
+              onChange={(e) => setLabelInput(e.target.value)}
+              onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.preventDefault(); addLabel(); } }}
+              placeholder="Tags — Enter para adicionar (máx. 12 por bug)"
+            />
+          </div>
           <label>
             Descrição
             <textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Passos para reproduzir, resultado esperado…" />
@@ -323,6 +348,9 @@ function ProjectView({ project }) {
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [severityFilter, setSeverityFilter] = useState('');
+  const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [projectLabels, setProjectLabels] = useState([]);
+  const [labelFilter, setLabelFilter] = useState('');
   const [editing, setEditing] = useState(null); // null | bug
   const [dragOver, setDragOver] = useState(null); // status da coluna sob o mouse durante o drag
 
@@ -332,13 +360,17 @@ function ProjectView({ project }) {
     if (q) params.set('q', q);
     if (statusFilter) params.set('status', statusFilter);
     if (severityFilter) params.set('severity', severityFilter);
+    if (assigneeFilter.trim()) params.set('assignee', assigneeFilter.trim());
+    if (labelFilter) params.set('labels', labelFilter);
     api(`/projects/${project.id}/bugs?${params.toString()}`)
       .then(setBugs)
       .catch((err) => console.error(err))
       .finally(() => setLoading(false));
+    // labels usadas no projeto (para o select de filtro)
+    api(`/projects/${project.id}/labels`).then(setProjectLabels).catch(() => setProjectLabels([]));
   }
 
-  useEffect(load, [project.id, q, statusFilter, severityFilter]);
+  useEffect(load, [project.id, q, statusFilter, severityFilter, assigneeFilter, labelFilter]);
 
   function onDrop(ev, newStatus) {
     ev.preventDefault();
@@ -361,6 +393,7 @@ function ProjectView({ project }) {
       severidade: SEV_LABEL_SAFE(b.severity),
       status: STATUS_LABEL[b.status] || b.status,
       responsavel: b.assignee || '',
+      labels: (b.labels ?? []).join(', '),
       comentarios: b.comment_count ?? 0,
       capturas: b.file_count ?? 0,
       criado_em: b.created_at,
@@ -372,8 +405,8 @@ function ProjectView({ project }) {
       text = JSON.stringify(rows, null, 2);
     } else {
       const cell = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/[\r\n]/g, ' | ')}"`;
-      const header = ['ID', 'Título', 'Descrição', 'Severidade', 'Status', 'Responsável', 'Comentários', 'Capturas', 'Criado em', 'Atualizado em'].map(cell).join(',');
-      const body = rows.map((r) => [r.id, r.titulo, r.descricao, r.severidade, r.status, r.responsavel, r.comentarios, r.capturas, r.criado_em, r.atualizado_em].map(cell).join(','));
+      const header = ['ID', 'Título', 'Descrição', 'Severidade', 'Status', 'Responsável', 'Labels', 'Comentários', 'Capturas', 'Criado em', 'Atualizado em'].map(cell).join(',');
+      const body = rows.map((r) => [r.id, r.titulo, r.descricao, r.severidade, r.status, r.responsavel, r.labels, r.comentarios, r.capturas, r.criado_em, r.atualizado_em].map(cell).join(','));
       text = '\ufeff' + [header, ...body].join('\n'); // BOM para o Excel abrir UTF-8 corretamente
     }
 
@@ -404,6 +437,11 @@ function ProjectView({ project }) {
           <option value="">Todas as severidades</option>
           {SEV.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
         </select>
+        <input className="search" placeholder="Responsável…" value={assigneeFilter} onChange={(e) => setAssigneeFilter(e.target.value)} />
+        <select className="sel" value={labelFilter} onChange={(e) => setLabelFilter(e.target.value)}>
+          <option value="">Todas as labels</option>
+          {projectLabels.map((l) => <option key={l.name} value={l.name}>{l.name} ({l.count})</option>)}
+        </select>
         <button type="button" className="btn btn-outline sel" onClick={() => exportBugs('csv')} title="Baixar CSV da lista filtrada">⬇ CSV</button>
         <button type="button" className="btn btn-outline sel" onClick={() => exportBugs('json')} title="Baixar JSON da lista filtrada">⬇ JSON</button>
         <button type="button" className="btn btn-primary" onClick={() => setEditing({ projectId: project.id, id: null })}>+ Novo bug</button>
@@ -411,7 +449,7 @@ function ProjectView({ project }) {
 
       {loading ? (
         <p className="hint">Carregando…</p>
-      ) : bugs.length === 0 && !q && !statusFilter && !severityFilter ? (
+      ) : bugs.length === 0 && !q && !statusFilter && !severityFilter && !assigneeFilter.trim() && !labelFilter ? (
         <div className="empty">
           <div className="empty-emoji">🪲</div>
           <p>Nenhum bug neste projeto ainda.</p>
@@ -453,6 +491,12 @@ function ProjectView({ project }) {
                     {b.description && <p className="kdesc">{truncate(b.description, 120)}</p>}
                     {b.assignee && (
                       <div className="kmeta muted"><span title="responsável">👤 {b.assignee}</span></div>
+                    )}
+                    {(b.labels?.length ?? 0) > 0 && (
+                      <div className="chip-row">
+                        {b.labels.slice(0, 4).map((l) => <span key={l} className="chip mini">{l}</span>)}
+                        {b.labels.length > 4 && <span className="chip mini more">+{b.labels.length - 4}</span>}
+                      </div>
                     )}
                     {(b.comment_count > 0 || b.file_count > 0) && (
                       <div className="kmeta muted">

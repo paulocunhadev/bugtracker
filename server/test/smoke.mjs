@@ -80,6 +80,31 @@ try {
   check('histórico registra status', Array.isArray(hist) && hist.some((h) => h.field === 'status' && h.new_value === 'in_progress'));
   check('histórico registra assignee (Ana -> Bruno)', hist.some((h) => h.field === 'assignee' && h.old_value === 'Ana' && h.new_value === 'Bruno'));
 
+  // 5b) labels/tags
+  const tagRes = await post(`/projects/${proj.id}/bugs`, { title: 'Bug com labels', description: 'teste de label', labels: ['UI', 'regressão'] }, auth);
+  check('criar bug com labels (201)', tagRes.status === 201);
+  const tagged = await tagRes.json();
+  check('labels retornam no bug', Array.isArray(tagged.labels) && tagged.labels.length === 2);
+
+  const byLabel = await fetch(`${base}/projects/${proj.id}/bugs?labels=ui`, { headers: auth }).then((r) => r.json());
+  check('filtrar por label (case-insensitive)', byLabel.some((b) => b.title === 'Bug com labels'));
+
+  const projLabels = await fetch(`${base}/projects/${proj.id}/labels`, { headers: auth }).then((r) => r.json());
+  check('listar labels do projeto', Array.isArray(projLabels) && projLabels.some((l) => l.name === 'ui' && l.count >= 1));
+
+  const badLabelRes = await post(`/projects/${proj.id}/bugs`, { title: 'Label inválida', labels: 'nao-e-array' }, auth);
+  check('labels não-array não quebram (201)', badLabelRes.status === 201);
+
+  const retagRes = await fetch(`${base}/bugs/${tagged.id}`, { method: 'PATCH', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ labels: ['backend'] }) });
+  check('trocar labels via PATCH (200)', retagRes.status === 200);
+
+  const tagHist = await fetch(`${base}/bugs/${tagged.id}/history`, { headers: auth }).then((r) => r.json());
+  check('histórico registra mudança de labels', tagHist.some((h) => h.field === 'labels' && /regressão/.test(h.old_value ?? '') && /backend/.test(h.new_value ?? '')));
+
+  // filtro por responsável (parcial, case-insensitive) — o bug principal virou 'Bruno'
+  const byAssignee = await fetch(`${base}/projects/${proj.id}/bugs?assignee=Br`, { headers: auth }).then((r) => r.json());
+  check('filtrar por responsável (parcial)', byAssignee.some((b) => b.assignee === 'Bruno'));
+
   // 6) comentários
   const com = await post(`/bugs/${bug.id}/comments`, { text: 'reproduzi no Chrome 125' }, auth);
   check('comentar (201)', com.status === 201);
