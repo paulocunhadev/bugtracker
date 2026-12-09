@@ -152,7 +152,7 @@ function NewProjectModal({ onClose, onSaved }) {
 // ---------- Formulário de bug (com comentários, histórico e capturas) ----------
 function BugForm({ editing, onClose }) {
   const isEdit = !!editing;
-  const [title, setTitle] = useState(editing ? editing.title : '');
+  const [title, setTitle] = useState((editing && editing.title) || '');
   const [description, setDescription] = useState(editing ? (editing.description || '') : '');
   const [severity, setSeverity] = useState(editing ? (editing.severity || 'medium') : 'medium');
   const [status, setStatus] = useState(editing ? (editing.status || 'open') : 'open');
