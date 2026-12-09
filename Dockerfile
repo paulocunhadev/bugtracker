@@ -13,6 +13,7 @@ ENV NODE_ENV=production PORT=3000
 COPY server/package*.json server/
 RUN cd server && npm install --omit=dev --no-audit --no-fund && rm -rf ~/.npm
 COPY server/src server/src
+COPY scripts/snapshot.mjs scripts/
 COPY --from=builder /app/client/dist client/dist
 EXPOSE 3000
 # HEALTHCHECK em forma de shell para que ${PORT} seja expandido pelo sh

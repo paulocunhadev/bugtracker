@@ -132,6 +132,34 @@ docker run --rm -p 3000:3000 -v $PWD/data:/app/server/data -e JWT_SECRET=... bug
 
 Para VPS/nuvem (Render, Railway, Coolify): a imagem final é `node:22-alpine`, escuta na porta **3000** e serve API + SPA no mesmo processo — só mapeie a porta da plataforma para 3000.
 
+## Serviço fixo + backup automático
+
+### A) Rodar como serviço (máquina local ou VPS)
+
+```bash
+docker compose up -d --build   # API+SPA na porta 3000, reinicia sozinho
+docker compose logs -f app     # acompanhamento
+docker compose down            # parar
+```
+
+O compose já traz `restart: unless-stopped`, `logging` limitado (10 MB × 3 arquivos) e o `HEALTHCHECK` da imagem; banco e anexos ficam persistidos em bind mounts (`server/data/`, `server/uploads/`).
+
+> Antes de publicar na VPS com seu domínio: troque `JWT_SECRET` e coloque um reverse proxy (Caddy/Nginx) apontando para `127.0.0.1:3000`. Quando quiser, eu preparo o Caddyfile/nginx.conf.
+
+### C) Backup automático
+
+```bash
+./scripts/backup.sh    # snapshot VACUUM INTO → server/backups/app-AAAAMMDD-HHMMSS.db.gz
+```
+
+Funciona com o app rodando em compose **ou** localmente (o script detecta). Mantém os 30 snapshots mais recentes — mude com `BACKUP_RETENTION=N`. O snapshot é tirado pelo próprio runtime do app (`node:sqlite`), então funciona mesmo com o banco aberto.
+
+Cron diário às 3h (na VPS, `crontab -e`):
+
+```cron
+0 3 * * * cd /caminho/para/Bug-Tracker && ./scripts/backup.sh >> server/backups/backup.log 2>&1
+```
+
 ## Licença
 
 Este projeto é distribuído sob a **GNU General Public License v3.0** — veja o arquivo [LICENSE](LICENSE).

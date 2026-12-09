@@ -1,0 +1,5 @@
+# Scripts e módulos devem sempre ter LF no working tree —
+# CRLF em .sh quebra command substitution e shebang (o bash recebe \r no fim da linha).
+*.sh text eol=lf
+*.mjs text eol=lf
+Dockerfile text eol=lf

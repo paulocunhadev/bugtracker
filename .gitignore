@@ -3,3 +3,4 @@ dist/
 server/data/
 server/uploads/
 *.db
+server/backups/
