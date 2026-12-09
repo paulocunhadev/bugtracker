@@ -80,6 +80,11 @@ O `index.js` detecta se `client/dist` existe e passa a servir o app React junto 
 | GET/POST/PATCH/DELETE | `/api/projects` | CRUD de projetos |
 | GET | `/api/projects/:id/bugs` | lista com filtros `status`, `severity`, `q` |
 | POST | `/api/projects/:id/bugs` | criar bug (com `assignee` opcional) |
+| GET/POST | `/api/projects/:id/sprints` | listar / criar sprints do projeto |
+| PATCH | `/api/sprints/:id` | renomear, datas, ativar/fechar (409 se já existir ativo) |
+| DELETE | `/api/sprints/:id` | excluir sprint (bugs voltam para o backlog) |
+| GET | `/api/projects/:id/bugs?sprint=` | filtrar por sprint (`backlog` ou id numérico) |
+| GET | `/api/sprints/:id/burndown` | `{total, ideal[], actual[]}` — curva ideal vs. real |
 | PATCH/DELETE | `/api/bugs/:id` | editar / excluir (registra no histórico) |
 | GET/POST | `/api/bugs/:id/comments` | comentar / listar comentários |
 | GET | `/api/bugs/:id/history` | histórico de alterações (quem, o que, quando) |
@@ -102,12 +107,19 @@ O `index.js` detecta se `client/dist` existe e passa a servir o app React junto 
 - **Labels/tags**: etiquetas por bug (chips no formulário, Enter adiciona); filtros de label e responsável na toolbar; coluna "Labels" na exportação CSV/JSON; mudanças de labels entram no histórico do bug.
 - Modais para criar/editar bug e para novo projeto.
 
+## Sprints e burndown
+
+- **Sprints por projeto**: crie, ative, feche e exclua sprints no modal "Gestão de sprints" (faixa acima do board). Um sprint **ativo** por projeto por vez — ativação só a partir de `planejado`, e excluir devolve os bugs ao backlog.
+- **Backlog = sem sprint**: atribuir um bug a um sprint tira ele do backlog; ejetar volta. Abas **BOARD | BACKLOG | SPRINT** no board quando o projeto tem sprints; a aba SPRINT mostra só os bugs do sprint ativo.
+- **Pontos de história**: estimativa opcional (0–999) no formulário do bug, com chip `PT` nos cards pontuados e coluna na exportação CSV/JSON.
+- **Burndown retroativo**: ideal (linha reta dos pontos totais até 0 no prazo) vs. real (desce conforme bugs fecham, contados pela transição de status no histórico), desenhado em SVG inline no modal de gestão. Limitação assumida do design: usa o valor *atual* de `points` — se a estimativa mudou depois, o burndown reflete o valor novo. Design completo em `docs/superpowers/specs/2026-12-09-scrum-design.md`.
+
 ## Testes
 
 A suíte de fumaça sobe um servidor isolado (banco temporário + porta aleatória) e exercita login, projetos, bugs com responsável, kanban, histórico, comentários, uploads e isolamento entre usuários:
 
 ```bash
-cd server && npm test    # 24 verificações; sai com código 1 se alguma falhar
+cd server && npm test    # 50 verificações; sai com código 1 se alguma falhar
 ```
 
 O mesmo roda no **CI do GitHub Actions** a cada push (`npm test` na API + `npm run build` no cliente).
