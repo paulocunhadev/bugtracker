@@ -64,8 +64,9 @@ function createBug(projectId, userId, item) {
   const envos = String(item.environment_os || '').trim().slice(0, 100);
   const envbr = String(item.environment_browser || '').trim().slice(0, 100);
   const envv = String(item.environment_version || '').trim().slice(0, 100);
-  const r = db.prepare(`INSERT INTO bugs(project_id,title,description,severity,status,assignee,due_date,environment_os,environment_browser,environment_version) VALUES(?,?,?,?,?,?,?,?,?,?)`)
-    .run(projectId, title, String(item.description || ''), sev, st, String(item.assignee || ''), due, envos, envbr, envv);
+  const pts = Number.isInteger(item.points) && item.points >= 0 && item.points <= 999 ? item.points : 0;
+  const r = db.prepare(`INSERT INTO bugs(project_id,title,description,severity,status,assignee,due_date,environment_os,environment_browser,environment_version,points) VALUES(?,?,?,?,?,?,?,?,?,?,?)`)
+    .run(projectId, title, String(item.description || ''), sev, st, String(item.assignee || ''), due, envos, envbr, envv, pts);
   const id = Number(r.lastInsertRowid);
   db.prepare('INSERT INTO bug_history(bug_id,user_id,field,new_value) VALUES(?,?,?,?)').run(id, userId, 'created', title);
   for (const lid of ensureLabels(item.labels)) {

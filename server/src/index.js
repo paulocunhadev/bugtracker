@@ -200,13 +200,16 @@ app.get('/api/projects/:id/bugs', auth, (req, res) => {
   const projectId = Number(req.params.id);
   if (!ownProject(res, projectId, req.user.id)) return null;
 
-  const { status, severity, q, assignee, labels } = req.query;
+  const { status, severity, q, assignee, labels, sprint } = req.query;
   const where = ['project_id = ?'];
   const params = [projectId];
   if (status && STATUSES.includes(status)) { where.push('status = ?'); params.push(status); }
   if (severity && SEVERITIES.includes(severity)) { where.push('severity = ?'); params.push(severity); }
   if (q) { where.push('(title LIKE ? OR description LIKE ?)'); params.push(`%${q}%`, `%${q}%`); }
   if (assignee) { where.push("LOWER(assignee) LIKE LOWER(?)"); params.push(`%${String(assignee).trim()}%`); }
+  // atribuição Scrum: backlog = sem sprint; número = igual ao sprint pedido
+  if (sprint === 'backlog') { where.push('sprint_id IS NULL'); }
+  else if (/^\d+$/.test(String(sprint))) { where.push('sprint_id = ?'); params.push(Number(sprint)); }
 
   const sql = `
     SELECT b.*, b.updated_at AS bug_updated,
@@ -246,12 +249,26 @@ app.get('/api/projects/:id/labels', auth, (req, res) => {
 app.post('/api/projects/:id/bugs', auth, (req, res) => {
   const projectId = Number(req.params.id);
   if (!ownProject(res, projectId, req.user.id)) return null;
-  const { title, description = '', severity = 'medium', status = 'open', assignee = '', labels } = req.body || {};
+  const { title, description = '', severity = 'medium', status = 'open', assignee = '', labels, points } = req.body || {};
   if (!title || !String(title).trim()) return res.status(400).json({ error: 'Informe o titulo do bug' });
   if (!SEVERITIES.includes(severity)) return res.status(400).json({ error: 'Severidade invalida' });
   if (!STATUSES.includes(status)) return res.status(400).json({ error: 'Status invalido' });
-  const id = Number(db.prepare('INSERT INTO bugs (project_id, title, description, severity, status, assignee) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(projectId, String(title).trim(), description, severity, status, String(assignee).trim()).lastInsertRowid);
+  let pts = 0;
+  if (points !== undefined && points !== null) {
+    const p = Number(points);
+    if (!Number.isInteger(p) || p < 0 || p > 999) return res.status(400).json({ error: 'Pontos deve ser inteiro entre 0 e 999' });
+    pts = p;
+  }
+  let sid = null;
+  if (req.body.sprint_id !== undefined && req.body.sprint_id !== null) {
+    const n = Number(req.body.sprint_id);
+    if (!Number.isInteger(n) || n < 1 || !db.prepare('SELECT id FROM sprints WHERE id = ? AND project_id = ?').get(n, projectId)) {
+      return res.status(400).json({ error: 'Sprint nao encontrado no projeto' });
+    }
+    sid = n;
+  }
+  const id = Number(db.prepare('INSERT INTO bugs (project_id, title, description, severity, status, assignee, points, sprint_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+    .run(projectId, String(title).trim(), description, severity, status, String(assignee).trim(), pts, sid).lastInsertRowid);
   const parsedLabels = parseLabels(labels);
   if (parsedLabels) setBugLabels(id, parsedLabels);
   res.status(201).json({ ...db.prepare('SELECT * FROM bugs WHERE id = ?').get(id), labels: labelsOf(id) });
@@ -269,15 +286,35 @@ app.patch('/api/bugs/:id', auth, (req, res) => {
   const before = db.prepare('SELECT b.* FROM bugs b JOIN projects p ON p.id = b.project_id WHERE b.id = ? AND p.user_id = ?')
     .get(id, req.user.id);
   if (!before) return res.status(404).json({ error: 'Bug nao encontrado' });
-  const { title, description, severity, status, assignee, labels } = req.body || {};
+  const { title, description, severity, status, assignee, labels, points, sprint_id } = req.body || {};
   if (severity && !SEVERITIES.includes(severity)) return res.status(400).json({ error: 'Severidade invalida' });
   if (status && !STATUSES.includes(status)) return res.status(400).json({ error: 'Status invalido' });
-  db.prepare(`
-    UPDATE bugs SET title = COALESCE(?, title), description = COALESCE(?, description),
-      severity = COALESCE(?, severity), status = COALESCE(?, status), assignee = COALESCE(?, assignee),
-      updated_at = datetime('now')
-    WHERE id = ?
-  `).run(title ?? null, description ?? null, severity ?? null, status ?? null, assignee ?? null, id);
+
+  // pontos: inteiro 0–999 quando enviado; sprint_id: null (ejetar) ou id existente no projeto
+  let ptsVal;
+  if (points !== undefined && points !== null) {
+    const p = Number(points);
+    if (!Number.isInteger(p) || p < 0 || p > 999) return res.status(400).json({ error: 'Pontos deve ser inteiro entre 0 e 999' });
+    ptsVal = p;
+  }
+  let sidVal;
+  if (sprint_id !== undefined) {
+    if (sprint_id === null) { sidVal = null; }
+    else {
+      const n = Number(sprint_id);
+      if (!Number.isInteger(n) || n < 1 || !db.prepare('SELECT id FROM sprints WHERE id = ? AND project_id = ?').get(n, before.project_id)) {
+        return res.status(400).json({ error: 'Sprint nao encontrado no projeto' });
+      }
+      sidVal = n;
+    }
+  }
+
+  const sets = ['title = COALESCE(?, title)', 'description = COALESCE(?, description)', 'severity = COALESCE(?, severity)',
+                'status = COALESCE(?, status)', 'assignee = COALESCE(?, assignee)'];
+  const vals = [title ?? null, description ?? null, severity ?? null, status ?? null, assignee ?? null];
+  if (ptsVal !== undefined) { sets.push('points = ?'); vals.push(ptsVal); }
+  if (sidVal !== undefined) { sets.push('sprint_id = ?'); vals.push(sidVal); }
+  db.prepare(`UPDATE bugs SET ${sets.join(', ')}, updated_at = datetime('now') WHERE id = ?`).run(...vals, id);
 
   const parsedLabels = parseLabels(labels);
   if (parsedLabels) {
@@ -288,7 +325,7 @@ app.patch('/api/bugs/:id', auth, (req, res) => {
 
   // registra no historico cada campo que mudou de fato
   const insHist = db.prepare('INSERT INTO bug_history (bug_id, user_id, field, old_value, new_value) VALUES (?, ?, ?, ?, ?)');
-  for (const [field, nv] of Object.entries({ title, description, severity, status, assignee })) {
+  for (const [field, nv] of Object.entries({ title, description, severity, status, assignee, points: ptsVal })) {
     if (nv != null && String(nv) !== String(before[field])) {
       insHist.run(id, req.user.id, field, String(before[field]), String(nv));
     }

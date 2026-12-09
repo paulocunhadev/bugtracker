@@ -180,6 +180,30 @@ try {
 
   const delProj = await fetch(`http://127.0.0.1:${PORT}/api/projects/${spProj.id}`, { method: 'DELETE', headers: spAuth });
   check('excluir projeto com sprints (204)', delProj.status === 204);
+
+  // ── points/sprint_id + filtro por atribuição (Task 3; projeto próprio pois spProj já foi deletado) ──
+  const p3res = await fetch(`http://127.0.0.1:${PORT}/api/projects`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Pontos Test' }) });
+  const p3 = p3res.ok ? await p3res.json() : {};
+  const mk = await fetch(`http://127.0.0.1:${PORT}/api/projects/${p3.id ?? 0}/bugs`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'Pontuado', points: 5 }) });
+  const mkB = mk.ok ? await mk.json() : {};
+  check('criar bug com pontos e gravar valor (201)', mk.status === 201 && mkB.points === 5);
+  const badP = await fetch(`http://127.0.0.1:${PORT}/api/projects/${p3.id ?? 0}/bugs`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'Negativo', points: -5 }) });
+  check('pontos negativo => 400 (Review Focus #4)', badP.status === 400);
+
+  // sprint_id entra no bug e a lista filtra por atribuição (Interfaces do Task 3)
+  const sf = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${p3.id ?? 0}/sprints`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Sprint F' }) })).json();
+  const assigned = await fetch(`http://127.0.0.1:${PORT}/api/bugs/${mkB.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ sprint_id: sf.id ?? 0 }) });
+  check('PATCH sprint_id funciona (200)', assigned.status === 200);
+  const inSprint = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${p3.id ?? 0}/bugs?sprint=${sf.id}`, { headers: spAuth })).json();
+  const backlog = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${p3.id ?? 0}/bugs?sprint=backlog`, { headers: spAuth })).json();
+  check('bug pontuado aparece no filtro do sprint', Array.isArray(inSprint) && inSprint.some((b) => b.id === mkB.id));
+  check('filtro backlog exclui o bug atribuído', Array.isArray(backlog) && !backlog.some((b) => b.id === mkB.id));
+
+  // pontos no histórico de edição do PATCH (Interfaces do Task 3: campo 'points')
+  const repP = await fetch(`http://127.0.0.1:${PORT}/api/bugs/${mkB.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ points: 8 }) });
+  check('PATCH pontos (200) e valor gravado', repP.status === 200 && (await repP.json()).points === 8);
+  const phist = await (await fetch(`http://127.0.0.1:${PORT}/api/bugs/${mkB.id ?? 0}/history`, { headers: spAuth })).json();
+  check('histórico registra mudança de points', Array.isArray(phist) && phist.some((h) => h.field === 'points' && h.new_value === '8'));
 } catch (err) {
   console.error('Erro inesperado:', err.message);
   failed++;
