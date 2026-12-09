@@ -146,4 +146,15 @@ body:has(.drawer-state:checked)::after{content:"";position:fixed;inset:0;backgro
 .dist-legend b{color:var(--text)}
 .sev-row{display:flex;align-items:center;gap:9px;padding:4px 0;font-size:.9rem}
 .sev-row b{margin-left:auto;font-family:var(--font-display);font-weight:700}
+
+/* ── Sprints/Scrum (BRUTAL LEDGER) ── */
+.sprint-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0;padding:8px 12px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface-2)}
+.sprint-bar strong{font-family:var(--font-display);font-weight:700;font-size:.9rem}
+.sprint-label{font-family:var(--font-mono);font-size:.6rem;font-weight:600;text-transform:uppercase;letter-spacing:.1em;color:var(--primary)}
+.sprint-dates{font-family:var(--font-mono);font-size:.72rem;color:var(--muted)}
+.board-tabs{display:flex;border-bottom:1px solid var(--line);margin:10px 0 8px}
+.board-tab{background:none;border:none;padding:7px 14px;font-family:var(--font-mono);font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);cursor:pointer}
+.board-tab:hover{color:var(--text)}
+.board-tab.active{color:var(--primary)}
+.pts-chip{display:inline-flex;align-items:center;padding:1px 7px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface-2);font-family:var(--font-mono);font-size:.62rem;font-weight:600;color:var(--muted);margin-left:auto}
 .sev-dot-mini{width:10px;height:10px;border-radius:0;flex-shrink:0}

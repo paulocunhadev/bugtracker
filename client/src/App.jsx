@@ -150,7 +150,7 @@ function NewProjectModal({ onClose, onSaved }) {
 }
 
 // ---------- Formulário de bug (com comentários, histórico e capturas) ----------
-function BugForm({ editing, onClose }) {
+function BugForm({ editing, onClose, sprints = [] }) {
   const isEdit = !!editing;
   const [title, setTitle] = useState((editing && editing.title) || '');
   const [description, setDescription] = useState(editing ? (editing.description || '') : '');
@@ -163,6 +163,9 @@ function BugForm({ editing, onClose }) {
   const [envOs, setEnvOs] = useState(editing ? (editing.environment_os || '') : '');
   const [envBr, setEnvBr] = useState(editing ? (editing.environment_browser || '') : '');
   const [envV, setEnvV] = useState(editing ? (editing.environment_version || '') : '');
+  const [points, setPoints] = useState(editing ? (editing.points ?? 0) : 0);
+  const sprintOpts = sprints; // select mostra todos os sprints do projeto (decisão pinada no plano)
+  const [sprintId, setSprintId] = useState(() => (editing && editing.sprint_id != null ? String(editing.sprint_id) : '__backlog__'));
   const [rels, setRels] = useState([]);
   const [relTarget, setRelTarget] = useState('');
   const [relKind, setRelKind] = useState('blocked');
@@ -196,7 +199,7 @@ function BugForm({ editing, onClose }) {
 
   async function submit(e) {
     e.preventDefault();
-    const body = { title, description, severity, status, assignee: assignee.trim(), labels: selectedLabels, due_date: dueDate || '', environment_os: envOs.trim(), environment_browser: envBr.trim(), environment_version: envV.trim() };
+    const body = { title, description, severity, status, assignee: assignee.trim(), labels: selectedLabels, due_date: dueDate || '', environment_os: envOs.trim(), environment_browser: envBr.trim(), environment_version: envV.trim(), points: Math.min(999, Math.max(0, Number(points) || 0)), sprint_id: sprintId === '__backlog__' ? null : Number(sprintId) };
     try {
       if (isEdit) await api(`/bugs/${editing.id}`, { method: 'PATCH', body });
       else await api(`/projects/${editing.projectId}/bugs`, { method: 'POST', body });
@@ -279,6 +282,19 @@ function BugForm({ editing, onClose }) {
             Responsável (opcional)
             <input value={assignee} onChange={(e) => setAssignee(e.target.value)} placeholder="Quem vai cuidar deste bug" />
           </label>
+          <div className="row">
+            <label>
+              Pontos (estimativa, opcional)
+              <input type="number" min="0" max="999" value={points} onChange={(e) => setPoints(e.target.value)} placeholder="Ex.: 3" />
+            </label>
+            <label>
+              Sprint
+              <select value={sprintId} onChange={(e) => setSprintId(e.target.value)}>
+                <option value="__backlog__">Backlog</option>
+                {sprintOpts.map((s) => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+              </select>
+            </label>
+          </div>
           <div className="row">
             <label>
               Prazo (opcional)
@@ -422,6 +438,10 @@ function ProjectView({ project, role }) {
   const [dragOver, setDragOver] = useState(null); // status da coluna sob o mouse durante o drag
   const [views, setViews] = useState([]);
   const [viewId, setViewId] = useState('');
+  const [boardTab, setBoardTab] = useState('board'); // 'board' | 'backlog' | 'sprint'
+  const [sprints, setSprints] = useState([]);
+  const [manageSprints, setManageSprints] = useState(false);
+  const activeSprint = sprints.find((s) => s.status === 'ativo') || null;
 
   function load() {
     setLoading(true);
@@ -431,6 +451,8 @@ function ProjectView({ project, role }) {
     if (severityFilter) params.set('severity', severityFilter);
     if (assigneeFilter.trim()) params.set('assignee', assigneeFilter.trim());
     if (labelFilter) params.set('labels', labelFilter);
+    if (boardTab === 'backlog') params.set('sprint', 'backlog');
+    else if (boardTab === 'sprint' && activeSprint) params.set('sprint', String(activeSprint.id));
     api(`/projects/${project.id}/bugs?${params.toString()}`)
       .then(setBugs)
       .catch((err) => console.error(err))
@@ -438,9 +460,10 @@ function ProjectView({ project, role }) {
     // labels usadas no projeto (para o select de filtro)
     api(`/projects/${project.id}/labels`).then(setProjectLabels).catch(() => setProjectLabels([]));
     api(`/projects/${project.id}/views`).then(setViews).catch(() => setViews([]));
+    api(`/projects/${project.id}/sprints`).then(setSprints).catch(() => setSprints([]));
   }
 
-  useEffect(load, [project.id, q, statusFilter, severityFilter, assigneeFilter, labelFilter]);
+  useEffect(load, [project.id, q, statusFilter, severityFilter, assigneeFilter, labelFilter, boardTab, activeSprint ? activeSprint.id : '']);
 
   // Atalhos: n = novo bug (fora do painel), / = foca a busca. Ignora quando digitando.
   useEffect(() => {
@@ -570,6 +593,25 @@ function ProjectView({ project, role }) {
         {project.description && <p className="p-desc">{project.description}</p>}
       </div>
 
+      {activeSprint && (
+        <div className="sprint-bar">
+          <span className="sprint-label">SPRINT ATUAL</span>
+          <strong>{activeSprint.name}</strong>
+          {activeSprint.end_date && <span className="sprint-dates">termina {activeSprint.end_date.slice(5).split('-').reverse().join('/')}</span>}
+          <button type="button" className="btn btn-outline sel" style={{ marginLeft: 'auto' }} onClick={() => setManageSprints(true)}>Gestão de sprints</button>
+        </div>
+      )}
+
+      {sprints.length > 0 && (
+        <div className="board-tabs" role="tablist">
+          <button type="button" role="tab" aria-selected={boardTab === 'board'} className={boardTab === 'board' ? 'board-tab active' : 'board-tab'} onClick={() => setBoardTab('board')}>BOARD</button>
+          <button type="button" role="tab" aria-selected={boardTab === 'backlog'} className={boardTab === 'backlog' ? 'board-tab active' : 'board-tab'} onClick={() => setBoardTab('backlog')}>BACKLOG</button>
+          {activeSprint && (
+            <button type="button" role="tab" aria-selected={boardTab === 'sprint'} className={boardTab === 'sprint' ? 'board-tab active' : 'board-tab'} onClick={() => setBoardTab('sprint')}>SPRINT</button>
+          )}
+        </div>
+      )}
+
       <div className="toolbar">
         <input className="search" placeholder="Buscar bugs…" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="sel" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
@@ -650,10 +692,11 @@ function ProjectView({ project, role }) {
                         {b.labels.length > 4 && <span className="chip mini more">+{b.labels.length - 4}</span>}
                       </div>
                     )}
-                    {(b.comment_count > 0 || b.file_count > 0) && (
+                    {(b.comment_count > 0 || b.file_count > 0 || (b.points ?? 0) > 0) && (
                       <div className="kmeta muted">
                         {b.comment_count > 0 && <span className="tick com" title="comentários">{b.comment_count}</span>}
                         {b.file_count > 0 && <span className="tick shot" title="capturas de tela">{b.file_count}</span>}
+                        {(b.points ?? 0) > 0 && <span className="pts-chip" title="Pontos de história">PT {b.points}</span>}
                       </div>
                     )}
                   </article>
@@ -668,6 +711,7 @@ function ProjectView({ project, role }) {
         <BugForm
           editing={editing.id != null ? editing : { ...editing, projectId: project.id }}
           onClose={() => setEditing(null)}
+          sprints={sprints}
         />
       )}
     </>
