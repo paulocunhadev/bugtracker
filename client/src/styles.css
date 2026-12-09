@@ -127,3 +127,18 @@ label>input,label>select,label>textarea,.field input,.field select,.field textar
 .swatch{width:34px;height:34px;border-radius:10px;border:2px solid var(--line);cursor:pointer;padding:0;transition:transform .15s,border-color .15s}
 .swatch:hover{transform:scale(1.18)}
 .swatch.active,.swatch.sel{border-color:var(--primary);box-shadow:0 0 0 3px var(--primary-soft)}
+
+.dash-h3{font-size:.72rem;font-weight:700;color:var(--muted);margin:0 0 10px;text-transform:uppercase;letter-spacing:.06em}
+.metric-icon{font-size:1.4rem;display:block;margin-bottom:3px;line-height:1}
+.metric.info strong{color:#3b82f6}.metric.ok strong{color:var(--success)}
+.health-card,.dist-card,.sev-card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:14px;box-shadow:var(--shadow-sm)}
+.health{height:26px;border-radius:999px;background:var(--surface-2);overflow:hidden}
+.health-fill{height:100%;background:linear-gradient(90deg,var(--success),#34d399);transition:width .5s ease}
+.dist-bar{display:flex;height:10px;border-radius:999px;overflow:hidden;margin-bottom:12px}
+.dist-bar>div{transition:width .3s}
+.dist-legend{display:flex;flex-wrap:wrap;gap:14px;font-size:.8rem;color:var(--muted)}
+.dist-legend i{width:8px;height:8px;border-radius:50%;display:inline-block;margin-right:5px;vertical-align:-1px}
+.dist-legend b{color:var(--text)}
+.sev-row{display:flex;align-items:center;gap:9px;padding:4px 0;font-size:.9rem}
+.sev-row b{margin-left:auto}
+.sev-dot-mini{width:10px;height:10px;border-radius:50%;flex-shrink:0}
