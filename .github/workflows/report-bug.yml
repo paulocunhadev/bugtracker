@@ -1,0 +1,27 @@
+name: Abre bug no BugTrack quando o CI falha
+
+# Copie para o repo do seu projeto. Ajuste "workflows:" com o nome
+# do seu workflow de testes e crie os secrets abaixo em Settings > Secrets.
+on:
+  workflow_run:
+    workflows: ["CI"]          # <- nome exato do seu workflow de testes
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  report:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Criar bug no BugTrack
+        run: |
+          curl -sS -X POST "${{ secrets.BUGTRACKER_URL }}/api/webhooks/ci" \
+            -H "Content-Type: application/json" \
+            -H "x-bugtrack-token: ${{ secrets.BUGTRACKER_TOKEN }}" \
+            -d "{
+              \"project\": \"meu-projeto\",
+              \"title\": \"CI falhou na action ${{ github.event.workflow_run.name }} (#${{ github.run_number }})\",
+              \"severity\": \"high\",
+              \"url\": \"https://github.com/${{ github.repository }}/actions/runs/${{ github.event.workflow_run.id }}\"
+            }"

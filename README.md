@@ -164,3 +164,27 @@ Cron diário às 3h (na VPS, `crontab -e`):
 ## Licença
 
 Este projeto é distribuído sob a **GNU General Public License v3.0** — veja o arquivo [LICENSE](LICENSE).
+
+
+## Funções extras (fase 2)
+
+### Papéis (admin / editor / viewer)
+- Todo usuário novo começa como **editor**; o primeiro acesso autenticado com token promove a **admin** automaticamente.
+- Trocar papel: `PATCH /api/users/me/role` corpo `{"role":"editor"|"viewer"|"admin"}`. Visitantes só leem (escritas devolvem 403).
+
+### Webhook de entrada — CI abre o bug sozinho
+No servidor, defina `WEBHOOK_TOKEN=<seu-segredo>` e chame:
+`POST /api/webhooks/ci` com header `x-bugtrack-token` e corpo
+`{"project":"nome ou id do projeto","title":"...","description":"...","severity":"high","url":"link do run"}`.
+Template pronto para copiar: `.github/workflows/report-bug.yml`.
+
+### Notificações de saída
+Defina `WEBHOOK_URL` no servidor — eventos (bug criado por CI, importações, relações, mudanças de papel) são enviados via POST para essa URL.
+
+### Campos e recursos novos em bugs
+- `due_date`, `environment_os`, `environment_browser`, `environment_version`
+- Busca global: `GET /api/search?q=` (título, descrição, ambiente e comentários)
+- Views salvas: `GET/POST/DELETE /api/projects/:id/views`
+- Importador: `POST /api/projects/:id/import` corpo `{"items":[...]}` (máx. 500 por vez)
+- Relações: `POST /api/bugs/:id/relations` com `kind` em `parent`, `blocked`, `duplicate`
+

@@ -7,6 +7,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import multer from 'multer';
 import db from './db.js';
+import installFeatures, { installRoleGuard } from './features.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = process.env.PORT || 3000;
@@ -28,6 +29,10 @@ if (process.env.SEED_EMAIL && process.env.SEED_PASSWORD) {
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
+
+// Guarda de papel: visitantes so leem; admin se recupera sozinho no proximo acesso com token
+installRoleGuard(app);
+
 
 // Healthcheck simples — usado pelo Docker e pela suíte de testes (npm test)
 app.get('/api/health', (req, res) => res.json({ ok: true }));
@@ -388,6 +393,9 @@ app.use((err, req, res, next) => {
 
 // ---------- producao: serve o build do React (dist) ----------
 const DIST = path.join(__dirname, '..', '..', 'client', 'dist');
+// APIs extras (papeis, busca global, views, import, relacoes, webhook CI)
+installFeatures(app);
+
 if (fs.existsSync(DIST)) {
   app.use(express.static(DIST));
   app.get('*', (req, res, next) => {
