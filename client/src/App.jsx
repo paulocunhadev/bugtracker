@@ -551,6 +551,8 @@ function ProjectView({ project, role }) {
       descricao: (b.description || '').replace(/\r?\n/g, ' | '),
       severidade: SEV_LABEL_SAFE(b.severity),
       status: STATUS_LABEL[b.status] || b.status,
+      sprint: b.sprint_id ? (sprints.find((s) => s.id === b.sprint_id)?.name || '') : 'backlog',
+      points: b.points ?? 0,
       responsavel: b.assignee || '',
       labels: (b.labels ?? []).join(', '),
       comentarios: b.comment_count ?? 0,
@@ -564,8 +566,8 @@ function ProjectView({ project, role }) {
       text = JSON.stringify(rows, null, 2);
     } else {
       const cell = (v) => `"${String(v ?? '').replace(/"/g, '""').replace(/[\r\n]/g, ' | ')}"`;
-      const header = ['ID', 'Título', 'Descrição', 'Severidade', 'Status', 'Responsável', 'Labels', 'Comentários', 'Capturas', 'Criado em', 'Atualizado em'].map(cell).join(',');
-      const body = rows.map((r) => [r.id, r.titulo, r.descricao, r.severidade, r.status, r.responsavel, r.labels, r.comentarios, r.capturas, r.criado_em, r.atualizado_em].map(cell).join(','));
+      const header = ['ID', 'Título', 'Descrição', 'Severidade', 'Status', 'Sprint', 'Pontos', 'Responsável', 'Labels', 'Comentários', 'Capturas', 'Criado em', 'Atualizado em'].map(cell).join(',');
+      const body = rows.map((r) => [r.id, r.titulo, r.descricao, r.severidade, r.status, r.sprint, r.points, r.responsavel, r.labels, r.comentarios, r.capturas, r.criado_em, r.atualizado_em].map(cell).join(','));
       text = '\ufeff' + [header, ...body].join('\n'); // BOM para o Excel abrir UTF-8 corretamente
     }
 

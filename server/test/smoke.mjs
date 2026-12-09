@@ -222,6 +222,30 @@ try {
   const bdCres = await fetch(`http://127.0.0.1:${PORT}/api/sprints/${sC.id ?? 0}/burndown`, { headers: spAuth });
   const bdC = bdCres.ok ? await bdCres.json() : {};
   check('burndown de sprint vazio não quebra (total 0)', Array.isArray(bdC.actual) && bdC.total === 0);
+
+  // ── Revisão final: PATCH de sprint rejeita data malformada; burndown ignora bug reaberto ──
+  const pr = await fetch(`http://127.0.0.1:${PORT}/api/projects`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Review Fix' }) });
+  const pR = pr.ok ? await pr.json() : {};
+  const sR = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pR.id ?? 0}/sprints`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Sprint R', start_date: '2026-12-01', end_date: '2026-12-31' }) })).json();
+  const badDateR = await fetch(`http://127.0.0.1:${PORT}/api/sprints/${sR.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ start_date: '31-12-2026' }) });
+  check('PATCH sprint com data inválida responde 400 (não apaga silenciosamente)', badDateR.status === 400);
+
+  const bR = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pR.id ?? 0}/bugs`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'R1', points: 5 }) })).json();
+  await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bR.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ sprint_id: sR.id ?? 0 }) });
+  await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bR.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ status: 'closed' }) });
+  await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bR.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ status: 'open' }) }); // reabre depois de fechar
+  const bdRres = await fetch(`http://127.0.0.1:${PORT}/api/sprints/${sR.id ?? 0}/burndown`, { headers: spAuth });
+  const bdR = bdRres.ok ? await bdRres.json() : {};
+  check('burndown ignora bug reaberto (restante volta ao total)', bdRres.status === 200 && (bdR.actual?.at(-1)?.remaining ?? -1) === 5);
+
+  // bug fechado dentro da janela decreta o restante (sprint separado: RED isolado do gate de reabertura)
+  const sR2 = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pR.id ?? 0}/sprints`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Sprint R2', start_date: '2026-12-01', end_date: '2026-12-31' }) })).json();
+  const bR2 = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pR.id ?? 0}/bugs`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'R2', points: 3 }) })).json();
+  await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bR2.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ sprint_id: sR2.id ?? 0 }) });
+  await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bR2.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ status: 'closed' }) });
+  const bdR2res = await fetch(`http://127.0.0.1:${PORT}/api/sprints/${sR2.id ?? 0}/burndown`, { headers: spAuth });
+  const bdR2 = bdR2res.ok ? await bdR2res.json() : {};
+  check('bug fechado dentro da janela decrementa o restante', bdR2res.status === 200 && bdR2.total === 3 && (bdR2.actual?.at(-1)?.remaining ?? -1) === 0);
 } catch (err) {
   console.error('Erro inesperado:', err.message);
   failed++;

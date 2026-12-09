@@ -244,8 +244,15 @@ r.patch('/sprints/:id', writeGuard, (req, res) => {
   const b = req.body || {};
   let name = s.name, start = s.start_date, end = s.end_date, status = s.status;
   if (typeof b.name === 'string' && b.name.trim()) name = b.name.trim().slice(0, 60);
-  if (typeof b.start_date === 'string') start = DATE_RE.test(b.start_date) ? b.start_date : '';
-  if (typeof b.end_date === 'string') end = DATE_RE.test(b.end_date) ? b.end_date : '';
+  // data malformada => 400 (espelhando o POST); string vazia é no-op, não apaga a data
+  if (typeof b.start_date === 'string' && b.start_date.trim()) {
+    if (!DATE_RE.test(b.start_date.trim())) { res.status(400).json({ error: 'Datas no formato AAAA-MM-DD' }); return; }
+    start = b.start_date.trim();
+  }
+  if (typeof b.end_date === 'string' && b.end_date.trim()) {
+    if (!DATE_RE.test(b.end_date.trim())) { res.status(400).json({ error: 'Datas no formato AAAA-MM-DD' }); return; }
+    end = b.end_date.trim();
+  }
   if (start && end && end < start) { res.status(400).json({ error: 'Sprint deve terminar depois de começar' }); return; }
   if (b.status === 'ativo' && status !== 'ativo') {
     if (status !== 'planejado') { res.status(400).json({ error: 'Só é possível ativar um sprint planejado' }); return; }
@@ -298,7 +305,7 @@ r.get('/sprints/:id/burndown', (req, res) => {
   // data de fechamento por bug: última transição status->closed no histórico;
   // fallback updated_at quando não há linha mas o bug já está fechado.
   const rows = db.prepare(`
-    SELECT b.id, b.status, b.updated_at AS bug_updated, MAX(h.created_at) AS closed_at
+    SELECT b.id, b.status, b.points, b.updated_at AS bug_updated, MAX(h.created_at) AS closed_at
     FROM bugs b LEFT JOIN bug_history h
       ON h.bug_id = b.id AND h.field='status' AND h.new_value='closed'
     WHERE b.sprint_id=? GROUP BY b.id
@@ -307,8 +314,9 @@ r.get('/sprints/:id/burndown', (req, res) => {
   const closedByDay = {};
   let run = 0; // fechados antes do primeiro dia já contam como concluídos
   for (const b of rows) {
+    if (b.status !== 'closed') continue; // bug reaberto não conta como concluído, mesmo com histórico de fechamento
     let ca = b.closed_at ? iso(b.closed_at) : null;
-    if (!ca && b.status === 'closed') ca = iso(b.bug_updated);
+    if (!ca) ca = iso(b.bug_updated);
     const pts = Number(b.points) || 0;
     if (ca) {
       if (ca < days[0]) run += pts;
