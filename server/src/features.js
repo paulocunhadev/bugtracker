@@ -21,6 +21,15 @@ function init() {
     id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     name TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'planejado' CHECK (status IN ('planejado','ativo','fechado')),
     start_date TEXT DEFAULT '', end_date TEXT DEFAULT '', created_at TEXT DEFAULT (datetime('now')));`);
+  db.exec(`CREATE TABLE IF NOT EXISTS tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bug_id INTEGER NOT NULL REFERENCES bugs(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0,
+    position INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')));`);
+  db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_bug ON tasks(bug_id);');
   const adds = [
     "ALTER TABLE bugs ADD COLUMN due_date TEXT DEFAULT ''",
     "ALTER TABLE bugs ADD COLUMN environment_os TEXT DEFAULT ''",
@@ -329,6 +338,59 @@ r.get('/sprints/:id/burndown', (req, res) => {
   for (const date of days) { run += closedByDay[date] || 0; actual.push({ date, remaining: Math.max(0, total - run) }); }
 
   res.json({ total, ideal, actual });
+});
+
+// ── Tasks (checklist por bug; board estilo Trello) ──
+const ownTask = (tid, uid) => db.prepare(`
+  SELECT t.id FROM tasks t JOIN bugs b ON t.bug_id = b.id JOIN projects p ON b.project_id = p.id
+  WHERE t.id = ? AND p.user_id = ?`).get(tid, uid);
+const ownBug = (bid, uid) => db.prepare(`
+  SELECT b.id FROM bugs b JOIN projects p ON b.project_id = p.id
+  WHERE b.id = ? AND p.user_id = ?`).get(bid, uid);
+
+r.get('/bugs/:id/tasks', (req, res) => {
+  if (!ownBug(Number(req.params.id), req.user.id)) { res.status(404).json({ error: 'Bug não encontrado' }); return; }
+  res.json(db.prepare('SELECT * FROM tasks WHERE bug_id=? ORDER BY position, id').all(Number(req.params.id)));
+});
+
+r.post('/bugs/:id/tasks', writeGuard, (req, res) => {
+  if (!ownBug(Number(req.params.id), req.user.id)) { res.status(404).json({ error: 'Bug não encontrado' }); return; }
+  const title = String((req.body || {}).title || '').trim();
+  if (!title || title.length > 200) { res.status(400).json({ error: 'title é obrigatório (máx. 200)' }); return; }
+  const pos = db.prepare('SELECT COALESCE(MAX(position)+1, 0) AS p FROM tasks WHERE bug_id=?').get(Number(req.params.id)).p;
+  const ins = db.prepare('INSERT INTO tasks(bug_id,title,position) VALUES(?,?,?)').run(Number(req.params.id), title, pos);
+  res.status(201).json(db.prepare('SELECT * FROM tasks WHERE id=?').get(Number(ins.lastInsertRowid)));
+});
+
+r.patch('/tasks/:id', writeGuard, (req, res) => {
+  const tid = Number(req.params.id);
+  if (!ownTask(tid, req.user.id)) { res.status(404).json({ error: 'Task não encontrada' }); return; }
+  const b = req.body || {};
+  if (!('title' in b) && !('done' in b)) { res.status(400).json({ error: 'Informe title ou done' }); return; }
+  // valida tudo antes de gravar (um 400 nunca deixa escrita parcial)
+  let doneVal = null;
+  if ('done' in b) {
+    const d = b.done;
+    if (typeof d === 'boolean' || (Number.isInteger(d) && (d === 0 || d === 1))) doneVal = d ? 1 : 0;
+    else { res.status(400).json({ error: 'done deve ser boolean ou 0/1' }); return; }
+  }
+  let titleVal = null;
+  if ('title' in b) {
+    if (typeof b.title !== 'string') { res.status(400).json({ error: 'title inválido' }); return; }
+    const t = b.title.trim();
+    if (t.length > 200) { res.status(400).json({ error: 'title inválido' }); return; }
+    if (t) titleVal = t; // só espaços = no-op (convenção do PATCH /sprints/:id)
+  }
+  if (doneVal !== null) db.prepare("UPDATE tasks SET done=?, updated_at=datetime('now') WHERE id=?").run(doneVal, tid);
+  if (titleVal) db.prepare("UPDATE tasks SET title=?, updated_at=datetime('now') WHERE id=?").run(titleVal, tid);
+  res.json(db.prepare('SELECT * FROM tasks WHERE id=?').get(tid));
+});
+
+r.delete('/tasks/:id', writeGuard, (req, res) => {
+  const tid = Number(req.params.id);
+  if (!ownTask(tid, req.user.id)) { res.status(404).json({ error: 'Task não encontrada' }); return; }
+  db.prepare('DELETE FROM tasks WHERE id=?').run(tid);
+  res.status(204).end();
 });
 
 // Webhook de entrada (CI abre o bug sozinho) — sem sessão; token via header x-bugtrack-token ou ?token=

@@ -246,6 +246,73 @@ try {
   const bdR2res = await fetch(`http://127.0.0.1:${PORT}/api/sprints/${sR2.id ?? 0}/burndown`, { headers: spAuth });
   const bdR2 = bdR2res.ok ? await bdR2res.json() : {};
   check('bug fechado dentro da janela decrementa o restante', bdR2res.status === 200 && bdR2.total === 3 && (bdR2.actual?.at(-1)?.remaining ?? -1) === 0);
+
+  // ── tasks (board Trello) ──
+  const pt = await fetch(`http://127.0.0.1:${PORT}/api/projects`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Tasks Test' }) });
+  const pT = pt.ok ? await pt.json() : {};
+  const bT = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pT.id ?? 0}/bugs`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'Bug com checklist' }) })).json();
+
+  const t1 = await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bT.id ?? 0}/tasks`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: '  reproduzir  ' }) });
+  const t1j = t1.ok ? await t1.json() : {};
+  check('POST task cria (201) e trim o título', t1.status === 201 && t1j.title === 'reproduzir');
+  const t2 = await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bT.id ?? 0}/tasks`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'corrigir' }) });
+  const t2j = t2.ok ? await t2.json() : {};
+  check('POST segunda task (201)', t2.status === 201);
+  const tEmpty = await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bT.id ?? 0}/tasks`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: '   ' }) });
+  check('POST task título só espaços => 400', tEmpty.status === 400);
+  const tLong = await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bT.id ?? 0}/tasks`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'x'.repeat(201) }) });
+  check('POST task título > 200 => 400', tLong.status === 400);
+  const tList = await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bT.id ?? 0}/tasks`, { headers: spAuth });
+  const tListJ = tList.ok ? await tList.json() : [];
+  check('GET tasks ordenado por position,id', Array.isArray(tListJ) && tListJ.length === 2 && tListJ[0].title === 'reproduzir' && tListJ[1].title === 'corrigir');
+
+  const dBool = await fetch(`http://127.0.0.1:${PORT}/api/tasks/${t1j.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ done: true }) });
+  check('PATCH done boolean => 200 e done=1', dBool.status === 200 && (await dBool.json()).done === 1);
+  const dNum = await fetch(`http://127.0.0.1:${PORT}/api/tasks/${t1j.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ done: 0 }) });
+  check('PATCH done 0/1 => 200 e done=0', dNum.status === 200 && (await dNum.json()).done === 0);
+  const dBad = await fetch(`http://127.0.0.1:${PORT}/api/tasks/${t1j.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ done: 'yes' }) });
+  check('PATCH done formato inválido => 400', dBad.status === 400);
+  const tWs = await fetch(`http://127.0.0.1:${PORT}/api/tasks/${t1j.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ title: '   ' }) });
+  check('PATCH title só espaços => no-op (título intacto)', tWs.status === 200 && (await tWs.json()).title === 'reproduzir');
+  const tMiss = await fetch(`http://127.0.0.1:${PORT}/api/tasks/999999`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ done: 1 }) });
+  check('PATCH task inexistente => 404', tMiss.status === 404);
+
+  // ruling 12: task não pode bumpar updated_at do bug (board não pode reordenar)
+  const bBefore = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pT.id ?? 0}/bugs`, { headers: spAuth })).json();
+  const upBefore = bBefore.find((b) => b.id === bT.id)?.updated_at;
+  await fetch(`http://127.0.0.1:${PORT}/api/tasks/${t2j.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ done: 1 }) });
+  const bAfter = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pT.id ?? 0}/bugs`, { headers: spAuth })).json();
+  check('mutação de task não muda updated_at do bug (ruling 12)', bAfter.find((b) => b.id === bT.id)?.updated_at === upBefore);
+
+  // posse: usuário de outro projeto não enxerga/edita tasks
+  const otherEmail = `other-${crypto.randomBytes(4).toString('hex')}@x.com`;
+  await fetch(`${base}/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Other', email: otherEmail, password: 'senha12345' }) });
+  const otherLoginRes = await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: otherEmail, password: 'senha12345' }) });
+  const otherLogin = await otherLoginRes.json();
+  const otherAuth2 = { Authorization: 'Bearer ' + otherLogin.token };
+  const steal = await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bT.id ?? 0}/tasks`, { method: 'POST', headers: { ...otherAuth2, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'roubar' }) });
+  check('task de bug alheio => 404', steal.status === 404);
+  const stealPatch = await fetch(`http://127.0.0.1:${PORT}/api/tasks/${t1j.id ?? 0}`, { method: 'PATCH', headers: { ...otherAuth2, 'Content-Type': 'application/json' }, body: JSON.stringify({ done: 1 }) });
+  check('PATCH task de bug alheio => 404', stealPatch.status === 404);
+
+  // viewer não escreve
+  const vEmail2 = `view2-${crypto.randomBytes(4).toString('hex')}@x.com`;
+  await fetch(`${base}/auth/register`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'V2', email: vEmail2, password: 'senha12345' }) });
+  const v2Res = await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: vEmail2, password: 'senha12345' }) });
+  const v2 = await v2Res.json();
+  await fetch(`${base}/users/me/role`, { method: 'PATCH', headers: { Authorization: `Bearer ${v2.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ role: 'viewer' }) });
+  const vPost = await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bT.id ?? 0}/tasks`, { method: 'POST', headers: { Authorization: `Bearer ${v2.token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'x' }) });
+  check('viewer POST task => 403', vPost.status === 403);
+
+  // DELETE + CASCADE
+  const delT = await fetch(`http://127.0.0.1:${PORT}/api/tasks/${t2j.id ?? 0}`, { method: 'DELETE', headers: spAuth });
+  check('DELETE task => 204', delT.status === 204);
+  const tList2res = await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bT.id ?? 0}/tasks`, { headers: spAuth });
+  const tList2 = tList2res.ok ? await tList2res.json() : [];
+  check('task apagada some da lista', Array.isArray(tList2) && tList2.length === 1);
+  const delBug = await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bT.id ?? 0}`, { method: 'DELETE', headers: spAuth });
+  const tAfterBug = await fetch(`http://127.0.0.1:${PORT}/api/bugs/${bT.id ?? 0}/tasks`, { headers: spAuth });
+  check('deletar bug => tasks caem (GET 404, sem erro no servidor)', delBug.ok && tAfterBug.status === 404);
 } catch (err) {
   console.error('Erro inesperado:', err.message);
   failed++;
