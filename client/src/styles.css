@@ -186,3 +186,11 @@ body:has(.drawer-state:checked)::after{content:"";position:fixed;inset:0;backgro
 .burndown{display:block;width:100%;height:auto;max-width:340px}
 @media(max-width:900px){.sp-form .row{grid-template-columns:1fr}}
 .sev-dot-mini{width:10px;height:10px;border-radius:0;flex-shrink:0}
+
+/* Checklist inline do card (board Trello) */
+.task-wrap { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 6px; }
+.task-list { list-style: none; margin: 0; padding: 0; max-height: 180px; overflow-y: auto; } /* >6 itens rola (spec) */
+.task-item { display: flex; align-items: center; gap: 6px; padding: 2px 0; font-size: 0.85rem; }
+.task-title.done { text-decoration: line-through; color: var(--muted); }
+.task-x { margin-left: auto; border: 0; background: none; color: var(--muted); cursor: pointer; }
+.task-add { width: 100%; }

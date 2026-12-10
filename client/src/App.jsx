@@ -3,6 +3,7 @@ import Dashboard from './components/Dashboard.jsx';
 import SearchBox from './components/SearchBox.jsx';
 import SprintManage from './components/SprintManage.jsx';
 import Modal from './components/Modal.jsx';
+import TaskChecklist from './components/TaskChecklist.jsx';
 import { md } from './md.js';
 import api, { apiFormData, clearToken, getToken, imgSrc, setToken } from './api.js';
 
@@ -726,6 +727,7 @@ function ProjectView({ project, role }) {
                         ▣ {b.tasks_done ?? 0}/{b.task_count}
                       </button>
                     )}
+                    {expanded[b.id] && <TaskChecklist bugId={b.id} isViewer={isViewer} />}
                   </article>
                 ))}
 
