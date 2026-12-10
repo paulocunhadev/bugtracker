@@ -69,10 +69,14 @@ Tudo sob posse do projeto do bug; `writeGuard` nas escritas.
 |---|---|---|
 | `/bugs/:id/tasks` | GET | 200 lista ordenada por `position, id`; 404 se bug não encontrado/sem posse |
 | `/bugs/:id/tasks` | POST | `{title}` obrigatório, trim, ≤200 chars → senão 400; 201 task criada |
-| `/tasks/:id` | PATCH | `{title?, done?}`; title trim ≤200; done 0/1; 400 inválido; 200 |
-| `/tasks/:id` | DELETE | 204 |
+| `/tasks/:id` | PATCH | `{title?, done?}`; title trim ≤200; **title só de espaços = no-op** (convenção já comentada em `PATCH /sprints/:id`); `done` aceita boolean **ou** 0/1; 400 só para outro formato; 200; 404 se task inexistente/sem posse |
+| `/tasks/:id` | DELETE | 204; 404 se task inexistente/sem posse |
 
 Viewer: POST/PATCH/DELETE → 403 (writeGuard global já cobre).
+
+### Contagens no rosto dos cards (sem N+1)
+
+`GET /projects/:id/bugs` (rota existente em `index.js`) ganha duas colunas de subquery: `task_count` e `tasks_done` (LEFT JOIN agregado por bug). É a única mexida em `index.js` — rotas **novas** continuam só em features.js. Nada de `GET /bugs/:id/tasks` por card (N+1 a cada keystroke da busca, que não tem debounce). Contagens **não** entram no export CSV/JSON (fora do pedido; ruling 10).
 
 ## UI
 
@@ -80,6 +84,7 @@ Viewer: POST/PATCH/DELETE → 403 (writeGuard global já cobre).
 
 - Geometria: cantos ~10px, fundo um degrau acima do `--bg` (`--surface-2` ou equivalente por tema), header com ponto de status + nome + contagem (como hoje), corpo com scroll vertical independente.
 - **Pé:** botão "+ Adicionar um cartão" (viewer: oculto). Click → input inline no pé; Enter cria `POST /projects/:pid/bugs {title, status: <coluna>}` e re-render; Esc/blur vazio cancela; erro aparece como `<p className="error">` no pé.
+- **Sprint do quick-add (ruling 7):** payload inclui `sprint_id` = sprint ativo quando a aba é SPRINT; nos demais casos `sprint_id` ausente (bug nasce no backlog). Intuitivo e preserva a semântica existente; testado no smoke.
 - **Sem** menu "⋯" e **sem** "+ Adicionar outra lista" (UI morta/fora de escopo).
 
 ### Card (rosto)
@@ -93,23 +98,26 @@ Viewer: POST/PATCH/DELETE → 403 (writeGuard global já cobre).
 
 - Lista de itens: checkbox (toggle `done` via PATCH), título, `×` apagar (DELETE, sem confirmação — decisão minha, item leve).
 - Input "+ Adicionar item" no fim; Enter cria; lista rola se > 6 itens (max-height).
-- Drag do card continua funcionando com a checklist expandida (handle = card inteiro como hoje).
+- **Drag com checklist expandida (ruling 9):** quando expandida, o card vira `draggable={false}` (você está editando, não movendo); colapsado, o card inteiro continua arrastável como hoje. Assim checkbox/input/`×` funcionam sem brigar com o DnD do Chromium.
 
 ### BACKLOG e SPRINT tabs
 
-- Mantêm a lista atual de bugs; ganham apenas o rosto novo do card (barra de severidade + badge de checklist). Sem quick-add (criação de bug continua no botão global "+ Novo bug", que já aceita status via form).
+- São **kanbans filtrados** (mesmas 4 colunas; as abas só mudam o param `sprint` da listagem) — não há view de lista. Ganham o rosto novo do card e o quick-add das colunas (ruling 8: quick-add existe em todas as abas, com a regra de `sprint_id` acima). Nada além disso muda nessas duas abas.
 
 ## Edge cases
 
-- Task com título só de espaços → 400.
+- Task com título só de espaços: POST → 400; PATCH → no-op (convenção já comentada em `PATCH /sprints/:id`).
 - Checklist vazia → badge escondido; expandir não existe (não há badge).
 - Bug deletado → tasks caem (CASCADE).
 - Quick-add com título vazio → cancela silenciosamente (sem request).
 - Dois cards abertos expandidos ao mesmo tempo → permitido (state por bug id, sem acordeão global).
+- **Mobile (ruling 11):** escopo visual/composicional; shots de sanidade de layout. DnD touch é fora de escopo (limitação já existente do HTML5 DnD) e fica documentada como tal.
+- **`updated_at` do bug (ruling 12):** mutação de task **não** bumpa `bugs.updated_at` (evita reordenar o board no meio da sessão; `ORDER BY updated_at DESC` da listagem). `tasks.updated_at` avança na própria linha.
+- **BugForm (ruling 13):** checklist é card-only nesta entrega; seção de tasks no modal de detalhe é follow-up, não escopo.
 
 ## Testes
 
-- `smoke.mjs`: CRUD de tasks (201/200/204), 400 título vazio/longo, viewer 403 em POST, 404 em bug alheio/inexistente, CASCADE ao deletar bug, toggle done persiste.
+- `smoke.mjs`: CRUD de tasks (201/200/204), 400 título vazio/longo no POST, no-op de título em branco no PATCH, `done` como boolean e como 0/1, 404 em task inexistente, viewer 403 em POST, 404 em bug alheio/inexistente, CASCADE ao deletar bug, toggle done persiste, contagens `task_count`/`tasks_done` presentes no GET de bugs.
 - Visual: shots Playwright do board (coluna com quick-add, card com badge, checklist expandida) em desktop + mobile.
 
 ## What's left to the builder
@@ -126,4 +134,12 @@ Viewer: POST/PATCH/DELETE → 403 (writeGuard global já cobre).
 3. Barra de topo substitui dot+texto de severidade no rosto do card.
 4. Sem menu ⋯ na coluna e sem "+ Adicionar outra lista" (escopo A).
 5. Position = ordem de criação; sem reorder.
-6. BACKLOG/SPRINT ganham só o rosto novo, sem quick-add.
+6. BACKLOG/SPRINT são kanbans filtrados (não views de lista) e ganham rosto novo + quick-add.
+7. Quick-add na aba SPRINT anexa o bug ao sprint ativo; nas demais abas nasce no backlog.
+8. Quick-add existe nas colunas de todas as abas (componente único de coluna).
+9. Card expandido vira `draggable={false}`; colapsado, drag inteiro como hoje.
+10. Contagens de tasks não entram no export CSV/JSON.
+11. Mobile é escopo visual; DnD touch fora de escopo (limitação documentada).
+12. Mutação de task não bumpa `bugs.updated_at`.
+13. Checklist é card-only nesta entrega (seção no BugForm = follow-up).
+14. Contagens dos cards vêm de `task_count`/`tasks_done` em `GET /projects/:id/bugs` (única mexida em index.js); sem N+1.
