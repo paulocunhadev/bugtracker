@@ -426,12 +426,17 @@ function QuickAdd({ projectId, status, sprintId, onCreated }) {
   const submit = async () => {
     const t = title.trim();
     if (!t) { setOpen(false); setTitle(''); return; } // vazio: cancela silencioso
+    let b;
     try {
       setErr('');
-      const b = await api(`/projects/${projectId}/bugs`, { method: 'POST', body: { title: t, status } });
-      if (sprintId) await api(`/bugs/${b.id}`, { method: 'PATCH', body: { sprint_id: sprintId } });
-      setTitle(''); setOpen(false); onCreated();
-    } catch (e) { setErr(e.message); }
+      b = await api(`/projects/${projectId}/bugs`, { method: 'POST', body: { title: t, status } });
+    } catch (e) { setErr(e.message); return; }
+    // POST succeeded — card is created; clear form and reload regardless of PATCH outcome
+    setTitle(''); setOpen(false); onCreated();
+    if (sprintId) {
+      try { await api(`/bugs/${b.id}`, { method: 'PATCH', body: { sprint_id: sprintId } }); }
+      catch { /* PATCH failed (sprint deleted/closed/network) — card exists in backlog; onCreated already reloaded */ }
+    }
   };
   if (!open) return <button type="button" className="quick-add" onClick={() => setOpen(true)}>+ Adicionar um cartão</button>;
   return (

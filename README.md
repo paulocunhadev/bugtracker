@@ -127,7 +127,7 @@ O `index.js` detecta se `client/dist` existe e passa a servir o app React junto 
 A suíte de fumaça sobe um servidor isolado (banco temporário + porta aleatória) e exercita login, projetos, bugs com responsável, kanban, histórico, comentários, uploads e isolamento entre usuários:
 
 ```bash
-cd server && npm test    # 50 verificações; sai com código 1 se alguma falhar
+cd server && npm test    # sai com código 1 se alguma falhar
 ```
 
 O mesmo roda no **CI do GitHub Actions** a cada push (`npm test` na API + `npm run build` no cliente).
