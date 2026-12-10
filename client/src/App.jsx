@@ -416,6 +416,33 @@ function BugForm({ editing, onClose, sprints = [] }) {
   );
 }
 
+// Quick-add estilo Trello: "+ Adicionar um cartão" no pé de cada coluna (ruling 8: existe em todas as abas).
+// Na aba SPRINT anexa ao sprint ativo; nas demais o bug nasce no backlog (ruling 7).
+function QuickAdd({ projectId, status, sprintId, onCreated }) {
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [err, setErr] = useState('');
+  const submit = async () => {
+    const t = title.trim();
+    if (!t) { setOpen(false); setTitle(''); return; } // vazio: cancela silencioso
+    try {
+      setErr('');
+      const b = await api(`/projects/${projectId}/bugs`, { method: 'POST', body: { title: t, status } });
+      if (sprintId) await api(`/bugs/${b.id}`, { method: 'PATCH', body: { sprint_id: sprintId } });
+      setTitle(''); setOpen(false); onCreated();
+    } catch (e) { setErr(e.message); }
+  };
+  if (!open) return <button type="button" className="quick-add" onClick={() => setOpen(true)}>+ Adicionar um cartão</button>;
+  return (
+    <div className="quick-add-form">
+      <input autoFocus value={title} placeholder="Título do cartão…"
+        onChange={(e) => setTitle(e.target.value)}
+        onKeyDown={(e) => { if (e.key === 'Enter') submit(); if (e.key === 'Escape') { setOpen(false); setTitle(''); } }} />
+      {err && <p className="error">{err}</p>}
+    </div>
+  );
+}
+
 // ---------- Kanban ----------
 function ProjectView({ project, role }) {
   const isViewer = role === 'viewer';
@@ -429,6 +456,8 @@ function ProjectView({ project, role }) {
   const [labelFilter, setLabelFilter] = useState('');
   const [editing, setEditing] = useState(null); // null | bug
   const [dragOver, setDragOver] = useState(null); // status da coluna sob o mouse durante o drag
+  const [expanded, setExpanded] = useState({}); // { [bugId]: true } — card com checklist aberta (ruling 9)
+  const toggleExpanded = (id) => setExpanded((m) => ({ ...m, [id]: !m[id] }));
   const [views, setViews] = useState([]);
   const [viewId, setViewId] = useState('');
   const [boardTab, setBoardTab] = useState('board'); // 'board' | 'backlog' | 'sprint'
@@ -665,14 +694,11 @@ function ProjectView({ project, role }) {
                   <article
                     key={b.id}
                     className="kcard"
-                    draggable
+                    draggable={!expanded[b.id]}
                     onDragStart={(ev) => ev.dataTransfer.setData('text/plain', String(b.id))}
                     onClick={() => setEditing({ ...b, projectId: project.id })}
                   >
-                    <div className="kmeta">
-                      <span className="sev-dot" style={{ background: SEV_COLOR[b.severity] }} title={SEV_LABEL_SAFE(b.severity)} />
-                      <span className="sev-text">{SEV_LABEL_SAFE(b.severity)}</span>
-                    </div>
+                    <span className="kbar" style={{ background: SEV_COLOR[b.severity] }} title={SEV_LABEL_SAFE(b.severity)} />
                     <strong>{b.title}</strong>
                     {b.description && <p className="kdesc">{truncate(b.description, 120)}</p>}
                     {b.due_date && ["open", "in_progress"].includes(b.status) ? (
@@ -694,8 +720,20 @@ function ProjectView({ project, role }) {
                         {(b.points ?? 0) > 0 && <span className="pts-chip" title="Pontos de história">PT {b.points}</span>}
                       </div>
                     )}
+                    {(b.task_count ?? 0) > 0 && (
+                      <button type="button" className="kbadge" title="Checklist"
+                        onClick={(ev) => { ev.stopPropagation(); toggleExpanded(b.id); }}>
+                        ▣ {b.tasks_done ?? 0}/{b.task_count}
+                      </button>
+                    )}
                   </article>
                 ))}
+
+                {!isViewer && (
+                  <QuickAdd projectId={project.id} status={col.key}
+                    sprintId={boardTab === 'sprint' && activeSprint ? activeSprint.id : null}
+                    onCreated={load} />
+                )}
               </section>
             );
           })}
