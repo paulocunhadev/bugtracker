@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react';
 import api from '../api.js';
 
-export default function TaskChecklist({ bugId, isViewer }) {
+// onTasksChanged: opcional — chamado após cada mutação bem-sucedida (add/toggle/remove) para o
+// pai recarregar a lista de bugs e atualizar a badge ▣ done/total. Nunca em falha.
+export default function TaskChecklist({ bugId, isViewer, onTasksChanged }) {
   const [tasks, setTasks] = useState([]);
   const [newTitle, setNewTitle] = useState('');
   const [err, setErr] = useState('');
@@ -14,11 +16,11 @@ export default function TaskChecklist({ bugId, isViewer }) {
 
   const toggle = async (t) => {
     setTasks((m) => m.map((x) => (x.id === t.id ? { ...x, done: x.done ? 0 : 1 } : x))); // otimista
-    try { await api(`/tasks/${t.id}`, { method: 'PATCH', body: { done: !t.done } }); } catch (e) { setErr(e.message); }
+    try { await api(`/tasks/${t.id}`, { method: 'PATCH', body: { done: !t.done } }); onTasksChanged?.(); } catch (e) { setErr(e.message); }
   };
   const remove = async (t) => {
     setTasks((m) => m.filter((x) => x.id !== t.id));
-    try { await api(`/tasks/${t.id}`, { method: 'DELETE' }); } catch (e) { setErr(e.message); }
+    try { await api(`/tasks/${t.id}`, { method: 'DELETE' }); onTasksChanged?.(); } catch (e) { setErr(e.message); }
   };
   const add = async () => {
     const t = newTitle.trim();
@@ -28,6 +30,7 @@ export default function TaskChecklist({ bugId, isViewer }) {
       const made = await api(`/bugs/${bugId}/tasks`, { method: 'POST', body: { title: t } });
       setTasks((m) => [...m, made]);
       setNewTitle('');
+      onTasksChanged?.();
     } catch (e) { setErr(e.message); }
   };
 

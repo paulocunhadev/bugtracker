@@ -721,13 +721,11 @@ function ProjectView({ project, role }) {
                         {(b.points ?? 0) > 0 && <span className="pts-chip" title="Pontos de história">PT {b.points}</span>}
                       </div>
                     )}
-                    {(b.task_count ?? 0) > 0 && (
-                      <button type="button" className="kbadge" title="Checklist"
-                        onClick={(ev) => { ev.stopPropagation(); toggleExpanded(b.id); }}>
-                        ▣ {b.tasks_done ?? 0}/{b.task_count}
-                      </button>
-                    )}
-                    {expanded[b.id] && <TaskChecklist bugId={b.id} isViewer={isViewer} />}
+                    <button type="button" className="kbadge" title="Checklist"
+                      onClick={(ev) => { ev.stopPropagation(); toggleExpanded(b.id); }}>
+                      ▣ {b.tasks_done ?? 0}/{b.task_count}
+                    </button>
+                    {expanded[b.id] && <TaskChecklist bugId={b.id} isViewer={isViewer} onTasksChanged={load} />}
                   </article>
                 ))}
 
