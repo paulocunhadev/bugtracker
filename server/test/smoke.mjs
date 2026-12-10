@@ -277,6 +277,27 @@ try {
   const tMiss = await fetch(`http://127.0.0.1:${PORT}/api/tasks/999999`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ done: 1 }) });
   check('PATCH task inexistente => 404', tMiss.status === 404);
 
+  // ruling 14: contagens task_count/tasks_done vêm na listagem (sem N+1), no rosto dos cards
+  const cntB = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pT.id ?? 0}/bugs`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'Bug com contagem' }) })).json();
+  await fetch(`http://127.0.0.1:${PORT}/api/bugs/${cntB.id ?? 0}/tasks`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'a' }) });
+  await fetch(`http://127.0.0.1:${PORT}/api/bugs/${cntB.id ?? 0}/tasks`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'b' }) });
+  await fetch(`http://127.0.0.1:${PORT}/api/bugs/${cntB.id ?? 0}/tasks`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'c' }) });
+  await fetch(`http://127.0.0.1:${PORT}/api/tasks/${(await (await fetch(`http://127.0.0.1:${PORT}/api/bugs/${cntB.id ?? 0}/tasks`, { headers: spAuth })).json())[1].id}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ done: 1 }) });
+  const listCnt = (await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pT.id ?? 0}/bugs`, { headers: spAuth })).json()).find((b) => b.id === cntB.id);
+  check('listagem traz task_count/tasks_done (ruling 14)', listCnt?.task_count === 3 && listCnt?.tasks_done === 1);
+  const semT = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pT.id ?? 0}/bugs`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'Sem tasks' }) })).json();
+  const listBug = (await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pT.id ?? 0}/bugs`, { headers: spAuth })).json()).find((b) => b.id === semT.id);
+  check('bug sem tasks conta 0/0', listBug?.task_count === 0 && listBug?.tasks_done === 0);
+
+  // ruling 7: o caminho do quick-add (POST com status + PATCH sprint_id) cai no filtro do sprint
+  const qaP = await (await fetch(`http://127.0.0.1:${PORT}/api/projects`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'QuickAdd Path' }) })).json();
+  const qaS = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${qaP.id ?? 0}/sprints`, { method: 'POST', headers: jsonH, body: JSON.stringify({ name: 'Sprint QA' }) })).json();
+  const qaB = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${qaP.id ?? 0}/bugs`, { method: 'POST', headers: jsonH, body: JSON.stringify({ title: 'QA card', status: 'in_progress' }) })).json();
+  await fetch(`http://127.0.0.1:${PORT}/api/bugs/${qaB.id ?? 0}`, { method: 'PATCH', headers: jsonH, body: JSON.stringify({ sprint_id: qaS.id ?? 0 }) });
+  const qaIn = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${qaP.id ?? 0}/bugs?sprint=${qaS.id}`, { headers: spAuth })).json();
+  const qaBack = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${qaP.id ?? 0}/bugs?sprint=backlog`, { headers: spAuth })).json();
+  check('caminho do quick-add: bug com status no sprint aparece no filtro e sai do backlog', Array.isArray(qaIn) && qaIn.some((b) => b.id === qaB.id && b.status === 'in_progress') && Array.isArray(qaBack) && !qaBack.some((b) => b.id === qaB.id));
+
   // ruling 12: task não pode bumpar updated_at do bug (board não pode reordenar)
   const bBefore = await (await fetch(`http://127.0.0.1:${PORT}/api/projects/${pT.id ?? 0}/bugs`, { headers: spAuth })).json();
   const upBefore = bBefore.find((b) => b.id === bT.id)?.updated_at;

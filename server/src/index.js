@@ -215,6 +215,8 @@ app.get('/api/projects/:id/bugs', auth, (req, res) => {
     SELECT b.*, b.updated_at AS bug_updated,
       (SELECT COUNT(*) FROM bug_comments c WHERE c.bug_id = b.id) AS comment_count,
       (SELECT COUNT(*) FROM bug_files f WHERE f.bug_id = b.id) AS file_count,
+      (SELECT COUNT(*) FROM tasks t WHERE t.bug_id = b.id) AS task_count,
+      (SELECT COUNT(*) FROM tasks t WHERE t.bug_id = b.id AND t.done = 1) AS tasks_done,
       (SELECT json_group_array(l.name)
          FROM bug_labels bl JOIN labels l ON l.id = bl.label_id
          WHERE bl.bug_id = b.id) AS labels_json
