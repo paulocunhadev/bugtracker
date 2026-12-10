@@ -114,6 +114,14 @@ O `index.js` detecta se `client/dist` existe e passa a servir o app React junto 
 - **Pontos de história**: estimativa opcional (0–999) no formulário do bug, com chip `PT` nos cards pontuados e coluna na exportação CSV/JSON.
 - **Burndown retroativo**: ideal (linha reta dos pontos totais até 0 no prazo) vs. real (desce conforme bugs fecham, contados pela transição de status no histórico), desenhado em SVG inline no modal de gestão. Limitação assumida do design: usa o valor *atual* de `points` — se a estimativa mudou depois, o burndown reflete o valor novo. Design completo em `docs/superpowers/specs/2026-12-09-scrum-design.md`.
 
+## Board estilo Trello
+
+- **Quick-add**: botão “+ Adicionar um cartão” no pé de cada coluna cria o bug direto na coluna clicada (com o status dela); na aba SPRINT o cartão nasce já anexado ao sprint ativo.
+- **Barra de severidade**: cada card tem uma faixa colorida no topo indicando a severidade (baixa → crítica), substituindo o chip de texto anterior.
+- **Badge de checklist**: todo card mostra `▣ feitos/total` — clicar abre o checklist inline no próprio card.
+- **Checklist inline**: itens com checkbox de conclusão, remoção sem confirmação e campo de novo item (Enter adiciona); a badge e o contador do board atualizam na hora.
+- **Limitação assumida**: arrastar cards por toque (mobile) não funciona — o board usa HTML5 drag-and-drop, que não dispara em touch (ruling 11).
+
 ## Testes
 
 A suíte de fumaça sobe um servidor isolado (banco temporário + porta aleatória) e exercita login, projetos, bugs com responsável, kanban, histórico, comentários, uploads e isolamento entre usuários:
